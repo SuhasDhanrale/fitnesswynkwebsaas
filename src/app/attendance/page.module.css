@@ -40,6 +40,73 @@
   transition: width var(--transition-std);
 }
 
+/* ── Batch filter ─────────────────────────────────────────────────────────── */
+
+.filterStrip {
+  position: sticky;
+  top: 64px;
+  z-index: 20;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.filterRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.filterRowLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+.chipRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 1px;
+}
+
+.chipRow::-webkit-scrollbar {
+  display: none;
+}
+
+.clearFilters {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-primary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 4px 2px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.clearFilters:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 768px) {
+  .filterStrip {
+    position: static;
+  }
+}
+
 .memberList {
   display: flex;
   flex-direction: column;

@@ -310,18 +310,18 @@ export async function fetchEnquiries(): Promise<Enquiry[]> {
   return rows.map(mapEnquiry);
 }
 
-export async function fetchTodayAttendance(): Promise<Attendance[]> {
+export async function fetchTodayAttendance(todayMidnight: number): Promise<Attendance[]> {
   requireSession();
 
-  const todayMidnight = new Date();
-  todayMidnight.setHours(0, 0, 0, 0);
-  const todayMs = todayMidnight.getTime();
-
+  // `todayMidnight` is computed client-side (getTodayMidnight) and passed in so the
+  // read always matches the exact value markAttendance/unmarkAttendance wrote — the
+  // server process's own timezone (e.g. UTC on Vercel) can differ from the gym's
+  // local timezone, so re-deriving "today" here would silently never match.
   const rows = await sql`
     select a.id, a.member_id, a.date, m.name as member_name
     from public.attendance a
     join public.members m on m.id = a.member_id
-    where a.date = ${todayMs}
+    where a.date = ${todayMidnight}
   ` as Row[];
 
   return rows.map((a) => ({

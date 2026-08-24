@@ -1,10 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { format } from 'date-fns';
 import { CheckSquare } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Button } from '@/components/ui/Button';
+import { FilterChip } from '@/components/ui/FilterChip';
+import { useApp } from '@/context/AppContext';
 import { useMembers } from '@/hooks/useMembers';
 import { useTodayAttendance } from '@/hooks/useAttendance';
 import { markAttendance, unmarkAttendance } from '@/lib/actions';
@@ -13,7 +16,9 @@ import { getTodayMidnight } from '@/lib/dateUtils';
 import styles from './page.module.css';
 
 export default function Attendance() {
+  const { state } = useApp();
   const todayMidnight = getTodayMidnight();
+  const [batchFilter, setBatchFilter] = useState('All');
 
   // Active members from Supabase
   const { data: membersData, isLoading: membersLoading } = useMembers({ status: 'Active' });
@@ -22,9 +27,14 @@ export default function Attendance() {
   // Today's attendance from Supabase (now persisted!)
   const { data: todayAttendance = [], isLoading: attendanceLoading } = useTodayAttendance();
 
-  const presentCount = todayAttendance.length;
-  const progressPct = activeMembers.length > 0 ? (presentCount / activeMembers.length) * 100 : 0;
+  const batches = state.settings.batches ?? [];
+  const filteredMembers = batchFilter === 'All'
+    ? activeMembers
+    : activeMembers.filter(m => m.batch === batchFilter);
+
   const isPresent = (memberId: string) => todayAttendance.some(a => a.memberId === memberId);
+  const presentCount = filteredMembers.filter(m => isPresent(m.id)).length;
+  const progressPct = filteredMembers.length > 0 ? (presentCount / filteredMembers.length) * 100 : 0;
 
   const toggleAttendance = async (memberId: string) => {
     if (isPresent(memberId)) {
@@ -46,12 +56,32 @@ export default function Attendance() {
       {/* Summary Counter */}
       <div className={styles.summaryCard}>
         <div className={styles.summaryText}>
-          Present: <strong>{presentCount}</strong> / {activeMembers.length} Active Members
+          Present: <strong>{presentCount}</strong> / {filteredMembers.length} {batchFilter === 'All' ? 'Active Members' : `in ${batchFilter}`}
         </div>
         <div className={styles.progressTrack}>
           <div className={styles.progressFill} style={{ width: `${progressPct}%` }} />
         </div>
       </div>
+
+      {/* Batch filter */}
+      {batches.length > 0 && (
+        <div className={styles.filterStrip}>
+          <div className={styles.filterRow}>
+            <span className={styles.filterRowLabel}>Batch</span>
+            <div className={styles.chipRow}>
+              <FilterChip label="All Batches" selected={batchFilter === 'All'} onClick={() => setBatchFilter('All')} />
+              {batches.map(batch => (
+                <FilterChip key={batch} label={batch} selected={batchFilter === batch} onClick={() => setBatchFilter(batch)} />
+              ))}
+            </div>
+            {batchFilter !== 'All' && (
+              <button type="button" className={styles.clearFilters} onClick={() => setBatchFilter('All')}>
+                Clear filter
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Member List */}
       {isLoading ? (
@@ -66,9 +96,16 @@ export default function Attendance() {
           title="No active members"
           description="All members have expired plans."
         />
+      ) : filteredMembers.length === 0 ? (
+        <EmptyState
+          icon={CheckSquare}
+          title="No members in this batch"
+          description="Try a different batch filter."
+          action={<Button variant="primary" onClick={() => setBatchFilter('All')}>Clear Filter</Button>}
+        />
       ) : (
         <div className={styles.memberList}>
-          {activeMembers.map(member => {
+          {filteredMembers.map(member => {
             const present = isPresent(member.id);
             return (
               <div
