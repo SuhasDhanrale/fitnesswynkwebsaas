@@ -1,17 +1,16 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { format } from 'date-fns';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { format, subDays } from 'date-fns';
 import { PhoneOff } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
 import { useEnquiries } from '@/hooks/useEnquiries';
 import { Button } from '@/components/ui/Button';
-import { FilterChip } from '@/components/ui/FilterChip';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AddEnquiryModal } from '@/components/modals/AddEnquiryModal';
 import { EnquiryUpdateModal } from '@/components/modals/EnquiryUpdateModal';
-import { StatusPill, QualityPill, QUALITY_DOT } from '@/components/enquiries/EnquiryPills';
+import { StatusPill, QualityDot } from '@/components/enquiries/EnquiryPills';
 import { buildEnquiryWhatsApp, buildCallLink } from '@/lib/whatsapp';
 import { markEnquiryConverted } from '@/lib/actions';
 import { queryClient } from '@/lib/queryClient';
@@ -23,29 +22,20 @@ import {
   formatTrialTime,
   getTodayMidnight,
 } from '@/lib/dateUtils';
-import {
-  Enquiry,
-  EnquiryStatus,
-  LeadQuality,
-  ENQUIRY_STATUS_LABELS,
-  LEAD_QUALITY_LABELS,
-} from '@/types';
+import { Enquiry } from '@/types';
 import styles from './page.module.css';
 
-type StatusFilter = 'All' | 'Due' | EnquiryStatus;
-
-const STATUS_CHIPS: { value: StatusFilter; label: string }[] = [
-  { value: 'All', label: 'All' },
-  { value: 'new', label: ENQUIRY_STATUS_LABELS.new },
-  { value: 'contacted', label: ENQUIRY_STATUS_LABELS.contacted },
-  { value: 'followup', label: ENQUIRY_STATUS_LABELS.followup },
-  { value: 'trial_booked', label: ENQUIRY_STATUS_LABELS.trial_booked },
-  { value: 'trial_attended', label: ENQUIRY_STATUS_LABELS.trial_attended },
-  { value: 'converted', label: ENQUIRY_STATUS_LABELS.converted },
-  { value: 'lost', label: ENQUIRY_STATUS_LABELS.lost },
-];
+/**
+ * The six summary tiles ARE the filter — there is no separate chip row. They
+ * covered the same six cases the chips did, so keeping both meant two competing
+ * filter systems on one screen. Tapping a selected tile returns to All.
+ */
+type Filter = 'all' | 'new' | 'due' | 'trials' | 'hot' | 'converted' | 'lost';
 
 const isOpenLead = (e: Enquiry) => e.status !== 'converted' && e.status !== 'lost';
+
+const isUpcomingTrial = (e: Enquiry) =>
+  isOpenLead(e) && e.trialBooked && !!e.trialDate && e.trialDate >= getTodayMidnight();
 
 /** The one date that matters right now, and how loudly to say it. */
 function timelineNote(e: Enquiry): { text: string; tone: string } | null {
@@ -76,9 +66,9 @@ function timelineNote(e: Enquiry): { text: string; tone: string } | null {
     return { text: `Follow-up today${trial}`, tone: styles.toneWarn };
   }
 
-  if (e.trialBooked && e.trialDate && e.trialDate >= getTodayMidnight()) {
+  if (isUpcomingTrial(e)) {
     return {
-      text: `Trial ${relativeDayLabel(e.trialDate)}${e.trialTime ? ` at ${formatTrialTime(e.trialTime)}` : ''}`,
+      text: `Trial ${relativeDayLabel(e.trialDate as number)}${e.trialTime ? ` at ${formatTrialTime(e.trialTime)}` : ''}`,
       tone: styles.toneHold,
     };
   }
@@ -104,70 +94,76 @@ function timelineNote(e: Enquiry): { text: string; tone: string } | null {
 }
 
 export default function Enquiries() {
-  const { state } = useApp();
   const { data: enquiries = [], isLoading } = useEnquiries();
 
   const [addOpen, setAddOpen] = useState(false);
   const [updating, setUpdating] = useState<Enquiry | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
-  const [qualityFilter, setQualityFilter] = useState<'All' | LeadQuality>('All');
-  const [planFilter, setPlanFilter] = useState('All');
+  const [filter, setFilter] = useState<Filter>('all');
 
-  // ── Summary counts. Definitions are fixed so a number always means one thing.
+  // Add Enquiry lives in the TopBar on desktop, freeing a full page row.
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => setPortalTarget(document.getElementById('topbar-portal')), []);
+
   const stats = useMemo(() => ({
     total: enquiries.length,
     newLeads: enquiries.filter(e => e.status === 'new').length,
     followupDue: enquiries.filter(e => isOpenLead(e) && isDueTodayOrOverdue(e.nextFollowupDate)).length,
-    trials: enquiries.filter(e =>
-      isOpenLead(e) && e.trialBooked && e.trialDate && e.trialDate >= getTodayMidnight()
-    ).length,
+    trials: enquiries.filter(isUpcomingTrial).length,
     hot: enquiries.filter(e => isOpenLead(e) && e.leadQuality === 'hot').length,
     converted: enquiries.filter(e => e.status === 'converted').length,
+    lost: enquiries.filter(e => e.status === 'lost').length,
   }), [enquiries]);
 
   // Overdue first, oldest overdue at the very top — that is the call order.
-  // Quality and Program still apply here, so filtering to "Hot" narrows the
-  // pinned call list too rather than leaving it contradicting the list below.
   const needsFollowup = useMemo(
     () => enquiries
-      .filter(e =>
-        isOpenLead(e) &&
-        isDueTodayOrOverdue(e.nextFollowupDate) &&
-        (qualityFilter === 'All' || e.leadQuality === qualityFilter) &&
-        (planFilter === 'All' || e.planOfInterest === planFilter)
-      )
+      .filter(e => isOpenLead(e) && isDueTodayOrOverdue(e.nextFollowupDate))
       .sort((a, b) => (a.nextFollowupDate as number) - (b.nextFollowupDate as number)),
-    [enquiries, qualityFilter, planFilter]
+    [enquiries]
   );
 
-  const filtered = useMemo(() => {
-    const pinnedIds = new Set(statusFilter === 'All' ? needsFollowup.map(e => e.id) : []);
+  const showPinned = filter === 'all' && needsFollowup.length > 0;
 
-    return enquiries.filter(e => {
-      if (pinnedIds.has(e.id)) return false; // already shown in the pinned block
+  const mainList = useMemo(() => {
+    const pinned = new Set(showPinned ? needsFollowup.map(e => e.id) : []);
 
-      if (statusFilter === 'Due') {
-        if (!isOpenLead(e) || !isDueTodayOrOverdue(e.nextFollowupDate)) return false;
-      } else if (statusFilter === 'All') {
-        // Closed leads stay out of the working list until asked for by name.
-        if (!isOpenLead(e)) return false;
-      } else if (e.status !== statusFilter) {
-        return false;
-      }
+    switch (filter) {
+      case 'new':       return enquiries.filter(e => e.status === 'new');
+      case 'due':       return needsFollowup;
+      case 'trials':    return enquiries.filter(isUpcomingTrial);
+      case 'hot':       return enquiries.filter(e => isOpenLead(e) && e.leadQuality === 'hot');
+      case 'converted': return enquiries.filter(e => e.status === 'converted');
+      case 'lost':      return enquiries.filter(e => e.status === 'lost');
+      default:
+        // All = the working list: open leads only, minus whatever is pinned above.
+        return enquiries.filter(e => isOpenLead(e) && !pinned.has(e.id));
+    }
+  }, [enquiries, needsFollowup, filter, showPinned]);
 
-      if (qualityFilter !== 'All' && e.leadQuality !== qualityFilter) return false;
-      if (planFilter !== 'All' && e.planOfInterest !== planFilter) return false;
-      return true;
-    });
-  }, [enquiries, needsFollowup, statusFilter, qualityFilter, planFilter]);
+  // Recent wins, shown under a divider at the bottom of All. Capped at 30 days
+  // so the page can't grow without limit as the year goes on — the Converted
+  // tile still shows the full history.
+  const recentConverted = useMemo(() => {
+    if (filter !== 'all') return [];
+    const cutoff = subDays(new Date(), 30).getTime();
+    return enquiries
+      .filter(e => e.status === 'converted' && (e.convertedDate ?? 0) >= cutoff)
+      .sort((a, b) => (b.convertedDate ?? 0) - (a.convertedDate ?? 0));
+  }, [enquiries, filter]);
 
-  const filtersApplied = statusFilter !== 'All' || qualityFilter !== 'All' || planFilter !== 'All';
-  const showPinned = statusFilter === 'All' && needsFollowup.length > 0;
+  /** Tapping the selected tile clears back to All, like the Members stat tiles. */
+  const toggle = (f: Filter) => setFilter(current => (current === f ? 'all' : f));
 
   const handleConvert = async (id: string) => {
     await markEnquiryConverted(id);
     queryClient.invalidateQueries({ queryKey: ['enquiries'] });
   };
+
+  const addButton = (
+    <Button variant="primary" icon="UserPlus" onClick={() => setAddOpen(true)}>Add Enquiry</Button>
+  );
+
+  const topbarTools = <div className={styles.topbarTools}>{addButton}</div>;
 
   const renderCard = (enquiry: Enquiry) => {
     const note = timelineNote(enquiry);
@@ -184,19 +180,16 @@ export default function Enquiries() {
 
     return (
       <div key={enquiry.id} className={cardClass}>
-        <div className={styles.cardTop}>
-          <div className={styles.identity}>
-            <div className={styles.nameRow}>
-              <span className={styles.memberName}>{enquiry.name}</span>
-              <QualityPill quality={enquiry.leadQuality} />
-              <StatusPill status={enquiry.status} />
-            </div>
-            <div className={styles.memberPhone}>
-              {enquiry.phoneNumber}
-              {enquiry.source && <> · {enquiry.source}</>}
-              {enquiry.referredByName && <> · via {enquiry.referredByName}</>}
-            </div>
-          </div>
+        <div className={styles.nameRow}>
+          <QualityDot quality={enquiry.leadQuality} />
+          <span className={styles.memberName}>{enquiry.name}</span>
+          <StatusPill status={enquiry.status} />
+        </div>
+
+        <div className={styles.memberPhone}>
+          {enquiry.phoneNumber}
+          {enquiry.source && <> · {enquiry.source}</>}
+          {enquiry.referredByName && <> · via {enquiry.referredByName}</>}
         </div>
 
         {enquiry.planOfInterest && enquiry.status !== 'lost' && (
@@ -212,7 +205,7 @@ export default function Enquiries() {
         )}
 
         <div className={styles.actions}>
-          {enquiry.status !== 'lost' && enquiry.status !== 'converted' && (
+          {isOpenLead(enquiry) && (
             <>
               <Button variant="ghost" icon="Phone" onClick={() => window.open(buildCallLink(enquiry.phoneNumber), '_blank')}>
                 Call
@@ -234,108 +227,51 @@ export default function Enquiries() {
     );
   };
 
+  const tile = (
+    key: Filter,
+    value: number,
+    label: string,
+    extra = ''
+  ) => (
+    <button
+      type="button"
+      className={`${styles.statCard} ${extra} ${filter === key ? styles.statCardOn : ''}`}
+      onClick={() => toggle(key)}
+    >
+      <span className={styles.statValue}>{value}</span>
+      <span className={styles.statLabel}>{label}</span>
+    </button>
+  );
+
   return (
     <>
       <div className={styles.container}>
-        <div className={styles.header}>
-          <Button variant="primary" icon="UserPlus" onClick={() => setAddOpen(true)}>Add Enquiry</Button>
-        </div>
+        {portalTarget && createPortal(topbarTools, portalTarget)}
 
-        {/* ── Summary: what needs doing, before any scrolling ─────────────── */}
+        {/* Mobile-only: the TopBar has no room for this below 768px */}
+        <div className={styles.mobileHeader}>{addButton}</div>
+
+        {/* ── Summary tiles double as the filter ──────────────────────────── */}
         <div className={styles.statGrid}>
-          <button type="button" className={styles.statCard} onClick={() => setStatusFilter('All')}>
-            <span className={styles.statValue}>{stats.total}</span>
-            <span className={styles.statLabel}>Total</span>
-          </button>
-          <button type="button" className={styles.statCard} onClick={() => setStatusFilter('new')}>
-            <span className={styles.statValue}>{stats.newLeads}</span>
-            <span className={styles.statLabel}>New</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.statCard} ${stats.followupDue > 0 ? styles.statAlert : ''}`}
-            onClick={() => setStatusFilter('Due')}
-          >
-            <span className={styles.statValue}>{stats.followupDue}</span>
-            <span className={styles.statLabel}>Follow-up Due</span>
-          </button>
-          <button type="button" className={styles.statCard} onClick={() => setStatusFilter('trial_booked')}>
-            <span className={styles.statValue}>{stats.trials}</span>
-            <span className={styles.statLabel}>Trials</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.statCard} ${stats.hot > 0 ? styles.statHot : ''}`}
-            onClick={() => { setStatusFilter('All'); setQualityFilter('hot'); }}
-          >
-            <span className={styles.statValue}>{stats.hot}</span>
-            <span className={styles.statLabel}>Hot Leads</span>
-          </button>
-          <button type="button" className={`${styles.statCard} ${styles.statGood}`} onClick={() => setStatusFilter('converted')}>
-            <span className={styles.statValue}>{stats.converted}</span>
-            <span className={styles.statLabel}>Converted</span>
-          </button>
+          {tile('all', stats.total, 'Total')}
+          {tile('new', stats.newLeads, 'New')}
+          {tile('due', stats.followupDue, 'Follow-up Due', stats.followupDue > 0 ? styles.statAlert : '')}
+          {tile('trials', stats.trials, 'Trials')}
+          {tile('hot', stats.hot, 'Hot Leads', stats.hot > 0 ? styles.statHot : '')}
+          {tile('converted', stats.converted, 'Converted', styles.statGood)}
         </div>
 
-        {/* ── Filters: same chip rows as the Members tab ──────────────────── */}
-        <div className={styles.filterStrip}>
-          <div className={styles.filterRow}>
-            <span className={styles.filterRowLabel}>Status</span>
-            <div className={styles.chipRow}>
-              {stats.followupDue > 0 && (
-                <FilterChip
-                  label={`Due / Overdue · ${stats.followupDue}`}
-                  selected={statusFilter === 'Due'}
-                  onClick={() => setStatusFilter('Due')}
-                  dotColor="#C62828"
-                />
-              )}
-              {STATUS_CHIPS.map(chip => (
-                <FilterChip
-                  key={chip.value}
-                  label={chip.label}
-                  selected={statusFilter === chip.value}
-                  onClick={() => setStatusFilter(chip.value)}
-                />
-              ))}
-            </div>
+        {filter !== 'all' && (
+          <div className={styles.filterNotice}>
+            <span>
+              Showing <strong>{mainList.length}</strong>{' '}
+              {mainList.length === 1 ? 'enquiry' : 'enquiries'}
+            </span>
+            <button type="button" className={styles.clearFilters} onClick={() => setFilter('all')}>
+              Clear filter
+            </button>
           </div>
-
-          <div className={styles.filterRow}>
-            <span className={styles.filterRowLabel}>Quality</span>
-            <div className={styles.chipRow}>
-              <FilterChip label="All" selected={qualityFilter === 'All'} onClick={() => setQualityFilter('All')} />
-              {(Object.keys(LEAD_QUALITY_LABELS) as LeadQuality[]).map(q => (
-                <FilterChip
-                  key={q}
-                  label={LEAD_QUALITY_LABELS[q]}
-                  selected={qualityFilter === q}
-                  onClick={() => setQualityFilter(q)}
-                  dotColor={QUALITY_DOT[q]}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className={styles.filterRow}>
-            <span className={styles.filterRowLabel}>Program</span>
-            <div className={styles.chipRow}>
-              <FilterChip label="All Programs" selected={planFilter === 'All'} onClick={() => setPlanFilter('All')} />
-              {state.settings.availablePlans.map(plan => (
-                <FilterChip key={plan} label={plan} selected={planFilter === plan} onClick={() => setPlanFilter(plan)} />
-              ))}
-            </div>
-            {filtersApplied && (
-              <button
-                type="button"
-                className={styles.clearFilters}
-                onClick={() => { setStatusFilter('All'); setQualityFilter('All'); setPlanFilter('All'); }}
-              >
-                Clear filters
-              </button>
-            )}
-          </div>
-        </div>
+        )}
 
         {isLoading ? (
           <div className={styles.cardList}>
@@ -360,26 +296,40 @@ export default function Enquiries() {
                   <span className={styles.blockTitle}>Needs Follow-up</span>
                   <span className={styles.blockCount}>{needsFollowup.length}</span>
                 </div>
-                <div className={styles.cardList}>
-                  {needsFollowup.map(renderCard)}
-                </div>
+                <div className={styles.cardList}>{needsFollowup.map(renderCard)}</div>
               </div>
             )}
 
-            {filtered.length === 0 && !showPinned ? (
+            {mainList.length === 0 && !showPinned ? (
               <EmptyState
                 icon={PhoneOff}
-                title={enquiries.length === 0 ? 'No enquiries yet' : 'No enquiries match these filters'}
+                title={enquiries.length === 0 ? 'No enquiries yet' : 'Nothing here'}
                 description={
                   enquiries.length === 0
                     ? 'Add your first lead using the button above.'
-                    : 'Try clearing a filter to see more leads.'
+                    : 'Tap the highlighted tile again to see everything.'
                 }
               />
             ) : (
-              <div className={styles.cardList}>
-                {filtered.map(renderCard)}
+              <div className={styles.cardList}>{mainList.map(renderCard)}</div>
+            )}
+
+            {/* ── Recent wins, at the bottom of All ─────────────────────────── */}
+            {recentConverted.length > 0 && (
+              <div className={styles.convertedBlock}>
+                <div className={styles.blockHead}>
+                  <span className={styles.blockTitle}>Converted recently</span>
+                  <span className={styles.blockCountGood}>{recentConverted.length}</span>
+                </div>
+                <div className={styles.cardList}>{recentConverted.map(renderCard)}</div>
               </div>
+            )}
+
+            {/* Lost is kept, never deleted — just out of the way until asked for. */}
+            {filter === 'all' && stats.lost > 0 && (
+              <button type="button" className={styles.lostLink} onClick={() => setFilter('lost')}>
+                View lost leads ({stats.lost})
+              </button>
             )}
           </>
         )}

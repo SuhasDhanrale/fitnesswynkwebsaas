@@ -68,3 +68,27 @@
   background: var(--color-surface-variant);
   color: var(--color-text-secondary);
 }
+
+/* ── Lead Quality dot ────────────────────────────────────────────────────
+   Sits before the name. Colour alone carries the meaning, so it also gets a
+   title/aria-label rather than relying on the reader knowing the legend. */
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.dot_hot {
+  background: var(--color-expired-text);
+}
+
+.dot_warm {
+  background: var(--color-warning-text);
+}
+
+.dot_cold {
+  background: var(--color-text-disabled);
+}
