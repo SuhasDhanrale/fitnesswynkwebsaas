@@ -2,7 +2,8 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { sql } from './db';
-import { assertAppSession } from './session';
+import { assertAppSession, setDeviceCookie } from './session';
+import { bumpDeviceTrustVersion, fetchPinRecord } from './pinGuard';
 import { EnquiryStatus, LeadQuality, Member, Payment } from '../types';
 
 type ActionResult = { error?: string };
@@ -839,6 +840,28 @@ export async function completeReminder(reminderId: string): Promise<ActionResult
       set is_completed = true
       where id = ${reminderId}::uuid
     `;
+    return ok();
+  } catch (error) {
+    return err(error);
+  }
+}
+
+/**
+ * "Forget all other devices" — for when a tablet or phone goes missing.
+ *
+ * Bumps the device-trust version, which invalidates every device cookie in
+ * existence, then re-issues one for the device doing the forgetting so whoever
+ * pressed the button isn't demoted to the unknown-device budget themselves.
+ * Every other device must enter the PIN again to be recognised.
+ */
+export async function forgetOtherDevices(): Promise<ActionResult> {
+  const auth = requireSession();
+  if (auth) return auth;
+
+  try {
+    await bumpDeviceTrustVersion();
+    const updated = await fetchPinRecord();
+    if (updated) setDeviceCookie(updated.trustVersion);
     return ok();
   } catch (error) {
     return err(error);

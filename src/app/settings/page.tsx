@@ -6,7 +6,7 @@ import { useToast } from '@/components/ui/Toast';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { ChangePinModal } from '@/components/modals/ChangePinModal';
-import { saveGymSettings } from '@/lib/actions';
+import { forgetOtherDevices, saveGymSettings } from '@/lib/actions';
 import styles from './page.module.css';
 
 const DEFAULT_PLANS = ['Monthly Cardio', 'Weight Training', 'CrossFit', 'Yearly Pro'];
@@ -25,6 +25,14 @@ export default function Settings() {
   const [enableSmartEntry, setEnableSmartEntry] = useState(state.settings.enableSmartEntry);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [changePinOpen, setChangePinOpen] = useState(false);
+  const [forgettingDevices, setForgettingDevices] = useState(false);
+
+  const forgetDevices = async () => {
+    setForgettingDevices(true);
+    const res = await forgetOtherDevices();
+    setForgettingDevices(false);
+    showToast(res.error ?? 'All other devices will need the PIN again ✓');
+  };
 
   const saveProfile = async () => {
     const updated = { gymName: gymName.trim(), upiId: upiId.trim(), qrCodeUrl: qrPreview, enableSmartEntry };
@@ -206,6 +214,15 @@ export default function Settings() {
           Manage the shared PIN used to log in to Guddy.
         </p>
         <Button variant="dark" onClick={() => setChangePinOpen(true)}>🔒 Change PIN</Button>
+
+        <p className="text-body" style={{ color: 'var(--color-text-secondary)', margin: '24px 0 16px' }}>
+          Devices that have logged in before are remembered for 90 days. If a phone
+          or tablet is lost, forget them all — every other device will have to enter
+          the PIN again. This one stays signed in.
+        </p>
+        <Button variant="dark" onClick={forgetDevices} disabled={forgettingDevices}>
+          {forgettingDevices ? 'Forgetting…' : '📱 Forget all other devices'}
+        </Button>
       </div>
 
       {/* Danger Zone */}

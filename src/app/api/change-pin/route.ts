@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { consumeRateLimitAttempt, getRateLimitStatus } from '@/lib/rateLimit';
+import {
+  bucketFor,
+  bumpDeviceTrustVersion,
+  clearAttempts,
+  consumeAttempt,
+  fetchPinRecord,
+  isDeviceTrusted,
+  progressiveDelay,
+} from '@/lib/pinGuard';
 import { sql } from '@/lib/db';
-import { assertAppSession } from '@/lib/session';
+import { assertAppSession, setDeviceCookie } from '@/lib/session';
 
-const PIN_MAX_FAILED_ATTEMPTS = 3;
-const PIN_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,26 +22,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-      || req.headers.get('x-real-ip')
-      || 'unknown';
-    const rateLimitKey = `verify-pin:${ip}`;
-    const rateLimit = getRateLimitStatus(rateLimitKey, PIN_MAX_FAILED_ATTEMPTS, PIN_WINDOW_MS);
-
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        { ok: false, error: 'Too many failed attempts. Try again tomorrow.' },
-        {
-          status: 429,
-          headers: {
-            'Retry-After': String(rateLimit.resetInSeconds),
-            'X-RateLimit-Remaining': '0',
-          },
-        }
-      );
-    }
-
-    const { currentPin, newPin } = await req.json();
+    const { currentPin, newPin, forgetDevices } = await req.json();
 
     if (
       !currentPin || typeof currentPin !== 'string' || !/^\d{4}$/.test(currentPin) ||
@@ -43,27 +31,56 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Invalid PIN format' }, { status: 400 });
     }
 
-    const rows = await sql`select pin from public.app_pin where id = 1 limit 1`;
-    const hash = rows[0]?.pin as string | undefined;
-
-    if (!hash) {
+    const record = await fetchPinRecord();
+    if (!record) {
       return NextResponse.json({ ok: false, error: 'PIN record not found' }, { status: 500 });
     }
 
-    const isValid = await bcrypt.compare(currentPin, hash);
+    const bucket = bucketFor(isDeviceTrusted(record));
+
+    const attempt = await consumeAttempt(bucket);
+    // No delay on an already-blocked attempt: the counter is doing the work, and
+    // holding the function open would only burn serverless time at our expense.
+    if (!attempt.allowed) {
+      return NextResponse.json(
+        { ok: false, error: 'Too many attempts. Try again in a little while.' },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(attempt.resetInSeconds),
+            'X-RateLimit-Remaining': '0',
+          },
+        }
+      );
+    }
+
+    const isValid = await bcrypt.compare(currentPin, record.hash);
     if (!isValid) {
-      const failedLimit = consumeRateLimitAttempt(rateLimitKey, PIN_MAX_FAILED_ATTEMPTS, PIN_WINDOW_MS);
+      await progressiveDelay(attempt.count);
       return NextResponse.json(
         { ok: false, error: 'Current PIN is incorrect' },
-        { headers: { 'X-RateLimit-Remaining': String(failedLimit.remaining) } }
+        { headers: { 'X-RateLimit-Remaining': String(attempt.remaining) } }
       );
     }
 
     const newHashedPin = await bcrypt.hash(newPin, 10);
     await sql`update public.app_pin set pin = ${newHashedPin} where id = 1`;
+    await clearAttempts(bucket);
+
+    // Changing the PIN does not un-trust devices on its own — routine PIN
+    // rotation shouldn't cost every device its recognition. Opt in when the old
+    // PIN may have been seen by someone who shouldn't have it.
+    if (forgetDevices === true) {
+      await bumpDeviceTrustVersion();
+      const updated = await fetchPinRecord();
+      // Keep the device doing the change recognised, or whoever just rotated
+      // the PIN would immediately land in the unknown-device budget.
+      if (updated) setDeviceCookie(updated.trustVersion);
+    }
 
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (error) {
+    console.error('[change-pin] Failed:', error instanceof Error ? error.message : error);
     return NextResponse.json({ ok: false, error: 'Server error' }, { status: 500 });
   }
 }

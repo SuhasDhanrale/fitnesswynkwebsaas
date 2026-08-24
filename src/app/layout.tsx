@@ -24,13 +24,15 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body suppressHydrationWarning className={`${inter.variable} ${outfit.variable}`}>
         <ReactQueryProvider>
-          <AppProvider>
-            <AuthProvider>
+          {/* AuthProvider must sit OUTSIDE AppProvider: gym settings are only
+              fetched once someone is logged in, so AppProvider reads useAuth(). */}
+          <AuthProvider>
+            <AppProvider>
               <ToastProvider>
                 <AppShell>{children}</AppShell>
               </ToastProvider>
-            </AuthProvider>
-          </AppProvider>
+            </AppProvider>
+          </AuthProvider>
         </ReactQueryProvider>
       </body>
     </html>

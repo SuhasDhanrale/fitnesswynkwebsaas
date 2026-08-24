@@ -557,6 +557,8 @@ export async function fetchPlanDistribution(): Promise<{ name: string; value: nu
 }
 
 export async function fetchGymSettings(): Promise<GymSettings | null> {
+  requireSession();
+
   const rows = await sql`select * from public.gym_settings where id = 1 limit 1` as Row[];
   const settings = rows[0];
   if (!settings) return null;
