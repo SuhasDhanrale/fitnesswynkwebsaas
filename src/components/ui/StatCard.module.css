@@ -5,6 +5,7 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: var(--space-2);
   box-shadow: var(--shadow-sm);
   transition: all var(--transition-std);
 }
@@ -18,12 +19,65 @@
   cursor: pointer;
 }
 
+.clickable:focus-visible {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
 .content {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.label {
+  color: var(--color-text-secondary);
 }
 
 .icon {
   color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+/* ── Compact ──────────────────────────────────────────────────────────────── */
+/* Four of these sit above the fold, so they trade stat-poster scale for the
+   room the trend line needs. */
+
+.compact {
+  padding: var(--space-3) var(--space-4);
+}
+
+.compact .content {
+  gap: 2px;
+}
+
+.valueCompact {
+  font-family: var(--font-heading);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* ── Trend ────────────────────────────────────────────────────────────────── */
+
+.trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.trend_up    { color: var(--color-active-text); }
+.trend_down  { color: var(--color-error); }
+.trend_neutral { color: var(--color-text-secondary); }
+
+@media (max-width: 480px) {
+  .valueCompact { font-size: 22px; }
+  .trend { font-size: 10px; }
 }

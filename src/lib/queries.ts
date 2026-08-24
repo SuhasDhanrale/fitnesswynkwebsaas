@@ -233,6 +233,40 @@ export async function fetchMembers(opts: UseMembersOptions = {}): Promise<{ data
   return { data: dataRows.map(mapMember), count: Number(countRows[0]?.count ?? 0) };
 }
 
+/**
+ * The renewal chase list: everyone already lapsed plus everyone expiring inside
+ * `withinDays`, soonest first.
+ *
+ * /renewals pulls the whole roster and filters it in the browser, which is fine
+ * for a page whose entire job is that list. The dashboard only ever shows the
+ * top few, so it asks for a short page and takes the total separately rather
+ * than shipping 500 members to render three rows.
+ */
+export async function fetchExpiringMembers(
+  withinDays = 7,
+  limit = 20
+): Promise<{ data: Member[]; count: number }> {
+  requireSession();
+
+  // Matches /renewals: already expired and expiring inside the window are one
+  // list, because both need the same phone call.
+  const cutoff = Date.now() + withinDays * 86400000;
+
+  const countRows = await sql`
+    select count(*)::int as count from public.members
+     where status = 'active' and expiry_date < ${cutoff}
+  ` as Row[];
+
+  const dataRows = await sql`
+    select * from public.members
+     where status = 'active' and expiry_date < ${cutoff}
+     order by expiry_date asc
+     limit ${limit}
+  ` as Row[];
+
+  return { data: dataRows.map(mapMember), count: Number(countRows[0]?.count ?? 0) };
+}
+
 export async function fetchMembersList(): Promise<Pick<Member, 'id' | 'name' | 'phoneNumber'>[]> {
   requireSession();
 
