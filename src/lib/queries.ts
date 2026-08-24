@@ -2,6 +2,7 @@
 
 import { sql } from './db';
 import { assertAppSession } from './session';
+import { daysUntilBirthday, turningAge } from './dateUtils';
 import {
   Attendance,
   Enquiry,
@@ -10,6 +11,7 @@ import {
   Expense,
   GymSettings,
   Member,
+  MemberBirthday,
   Payment,
   ScheduledExpense,
   Task,
@@ -56,7 +58,7 @@ export interface MemberRenewalDetails {
 
 interface UseMembersOptions {
   search?: string;
-  status?: 'All' | 'Active' | 'OnHold' | 'Expired' | 'Cancelled' | 'Inactive';
+  status?: 'All' | 'Active' | 'OnHold' | 'Expired' | 'Cancelled' | 'Inactive' | 'ConsentPending';
   plan?: string;
   page?: number;
   pageSize?: number;
@@ -81,6 +83,14 @@ function mapMember(m: Row): Member {
     status: (m.status as Member['status']) || 'active',
     cancellationNote: (m.cancellation_note as string) || null,
     cancellationDate: m.cancellation_date ? Number(m.cancellation_date) : null,
+    birthDay: m.birth_day != null ? Number(m.birth_day) : null,
+    birthMonth: m.birth_month != null ? Number(m.birth_month) : null,
+    birthYear: m.birth_year != null ? Number(m.birth_year) : null,
+    instagramHandle: (m.instagram_handle as string) || null,
+    referredByMemberId: (m.referred_by_member_id as string) || null,
+    referredByName: (m.referred_by_name as string) || null,
+    consentFormSigned: Boolean(m.consent_form_signed),
+    consentSignedAt: m.consent_signed_at ? Number(m.consent_signed_at) : null,
   };
 }
 
@@ -195,6 +205,9 @@ export async function fetchMembers(opts: UseMembersOptions = {}): Promise<{ data
     where.push(`status = 'cancelled'`);
   } else if (status === 'Inactive') {
     where.push(`status = 'inactive'`);
+  } else if (status === 'ConsentPending') {
+    // Paperwork chase list — only worth showing for people still on the roster.
+    where.push(`status = 'active' AND consent_form_signed = false`);
   } else {
     // 'All' means the live roster: active + expired. Ended memberships
     // (on hold / cancelled / inactive) surface only under their own filter.
@@ -606,6 +619,121 @@ export async function fetchPendingRemindersCount(): Promise<number> {
     from public.member_reminders
     where is_completed = false
       and reminder_date <= ${Date.now()}
+  ` as Row[];
+
+  return Number(rows[0]?.count ?? 0);
+}
+
+// ── Birthdays & referrals ────────────────────────────────────────────────────
+
+/**
+ * Members whose birthday falls within the next `windowDays` days, soonest
+ * first — today's first of all.
+ *
+ * "Days away" is worked out in JS rather than SQL on purpose: it has to wrap
+ * across the new year (a 3 Jan birthday is 5 days away on 29 Dec), and 29 Feb
+ * has to fall back to 1 March. Both are one line in date-fns and a CASE
+ * thicket in SQL. The row set is only the members who have a birthday on file,
+ * so the cost of filtering in memory is nil.
+ */
+export async function fetchUpcomingBirthdays(
+  todayMidnight: number,
+  windowDays = 30
+): Promise<MemberBirthday[]> {
+  requireSession();
+
+  const rows = await sql`
+    select id, name, phone_number, instagram_handle, birth_day, birth_month, birth_year
+      from public.members
+     where birth_month is not null
+       and birth_day is not null
+       and status = 'active'
+  ` as Row[];
+
+  return rows
+    .map((r) => {
+      const birthDay = Number(r.birth_day);
+      const birthMonth = Number(r.birth_month);
+      const birthYear = r.birth_year != null ? Number(r.birth_year) : null;
+      return {
+        id: r.id as string,
+        name: r.name as string,
+        phoneNumber: r.phone_number as string,
+        instagramHandle: (r.instagram_handle as string) || null,
+        birthDay,
+        birthMonth,
+        birthYear,
+        daysAway: daysUntilBirthday(birthDay, birthMonth, todayMidnight),
+        turningAge: turningAge(birthDay, birthMonth, birthYear, todayMidnight),
+      };
+    })
+    .filter((b) => b.daysAway <= windowDays)
+    .sort((a, b) => a.daysAway - b.daysAway || a.name.localeCompare(b.name));
+}
+
+/** Everyone with a birthday in the given calendar month (1-12), by date. */
+export async function fetchBirthdaysInMonth(
+  month: number,
+  todayMidnight: number
+): Promise<MemberBirthday[]> {
+  requireSession();
+
+  const rows = await sql`
+    select id, name, phone_number, instagram_handle, birth_day, birth_month, birth_year
+      from public.members
+     where birth_month = ${month}
+       and status = 'active'
+     order by birth_day asc, name asc
+  ` as Row[];
+
+  return rows.map((r) => {
+    const birthDay = Number(r.birth_day);
+    const birthMonth = Number(r.birth_month);
+    const birthYear = r.birth_year != null ? Number(r.birth_year) : null;
+    return {
+      id: r.id as string,
+      name: r.name as string,
+      phoneNumber: r.phone_number as string,
+      instagramHandle: (r.instagram_handle as string) || null,
+      birthDay,
+      birthMonth,
+      birthYear,
+      daysAway: daysUntilBirthday(birthDay, birthMonth, todayMidnight),
+      turningAge: turningAge(birthDay, birthMonth, birthYear, todayMidnight),
+    };
+  });
+}
+
+/** Members this person brought in — the payoff for filling "Referred By" in. */
+export async function fetchMemberReferrals(
+  memberId: string | null
+): Promise<{ id: string; name: string; startDate: number }[]> {
+  requireSession();
+
+  if (!memberId) return [];
+  const rows = await sql`
+    select id, name, start_date
+      from public.members
+     where referred_by_member_id = ${memberId}::uuid
+     order by start_date desc
+  ` as Row[];
+
+  return rows.map((r) => ({
+    id: r.id as string,
+    name: r.name as string,
+    startDate: Number(r.start_date),
+  }));
+}
+
+/** Active members still missing a signed consent form — drives the nudge. */
+export async function fetchConsentPendingCount(): Promise<number> {
+  requireSession();
+
+  const rows = await sql`
+    select count(*)::int as count
+      from public.members
+     where status = 'active'
+       and consent_form_signed = false
   ` as Row[];
 
   return Number(rows[0]?.count ?? 0);

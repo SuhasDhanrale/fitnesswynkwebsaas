@@ -42,11 +42,17 @@ export async function addMember(
       sql`
         insert into public.members (
           id, name, phone_number, plan_name, batch, start_date, expiry_date,
-          duration_label, notes, due_amount
+          duration_label, notes, due_amount,
+          birth_day, birth_month, birth_year, instagram_handle,
+          referred_by_member_id, referred_by_name,
+          consent_form_signed, consent_signed_at
         ) values (
           ${member.id}::uuid, ${member.name}, ${member.phoneNumber}, ${member.planName},
           ${member.batch}, ${member.startDate}, ${member.expiryDate}, ${member.durationLabel},
-          ${member.notes}, ${member.dueAmount}
+          ${member.notes}, ${member.dueAmount},
+          ${member.birthDay}, ${member.birthMonth}, ${member.birthYear}, ${member.instagramHandle},
+          ${member.referredByMemberId}::uuid, ${member.referredByName},
+          ${member.consentFormSigned}, ${member.consentFormSigned ? timestamp : null}
         )
       `,
       ...payable.map((p) => sql`
@@ -80,10 +86,20 @@ export async function updateMember(
     expiry_date: number;
     notes: string;
     due_amount: number;
+    birth_day: number | null;
+    birth_month: number | null;
+    birth_year: number | null;
+    instagram_handle: string | null;
+    referred_by_member_id: string | null;
+    referred_by_name: string | null;
   }
 ): Promise<ActionResult> {
   const auth = requireSession();
   if (auth) return auth;
+
+  // A member cannot refer themselves — the roster picker matches on name, so a
+  // rename can otherwise point the row at its own id and orphan the count.
+  const referrerId = data.referred_by_member_id === memberId ? null : data.referred_by_member_id;
 
   try {
     await sql`
@@ -97,7 +113,38 @@ export async function updateMember(
         start_date = ${data.start_date},
         expiry_date = ${data.expiry_date},
         notes = ${data.notes},
-        due_amount = ${data.due_amount}
+        due_amount = ${data.due_amount},
+        birth_day = ${data.birth_day},
+        birth_month = ${data.birth_month},
+        birth_year = ${data.birth_year},
+        instagram_handle = ${data.instagram_handle},
+        referred_by_member_id = ${referrerId}::uuid,
+        referred_by_name = ${data.referred_by_name}
+      where id = ${memberId}::uuid
+    `;
+    return ok();
+  } catch (error) {
+    return err(error);
+  }
+}
+
+/**
+ * Tick the consent form on or off from the member drawer.
+ *
+ * Deliberately its own action with no PIN gate, unlike updateMember: this is a
+ * front-desk fact ("the signed form is in the folder"), not a change to money
+ * or identity, and it gets flipped often enough that a PIN each time would
+ * simply stop it being recorded. The signed date is stamped, never typed.
+ */
+export async function setConsentForm(memberId: string, signed: boolean): Promise<ActionResult> {
+  const auth = requireSession();
+  if (auth) return auth;
+
+  try {
+    await sql`
+      update public.members
+      set consent_form_signed = ${signed},
+          consent_signed_at = ${signed ? Date.now() : null}
       where id = ${memberId}::uuid
     `;
     return ok();

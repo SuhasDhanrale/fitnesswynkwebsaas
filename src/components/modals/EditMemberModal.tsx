@@ -7,7 +7,14 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { ConfirmPinModal } from './ConfirmPinModal';
+import {
+  MemberExtrasFields,
+  extrasFromMember,
+  extrasToColumns,
+  type MemberExtras,
+} from '@/components/members/MemberExtrasFields';
 import { useApp } from '@/context/AppContext';
+import { useMembersList } from '@/hooks/useMembers';
 import { updateMember } from '@/lib/actions';
 import { queryClient } from '@/lib/queryClient';
 import { useToast } from '@/components/ui/Toast';
@@ -23,6 +30,7 @@ interface EditMemberModalProps {
 export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClose, member }) => {
   const { state } = useApp();
   const { showToast } = useToast();
+  const { data: membersList = [] } = useMembersList();
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [name, setName] = useState(member.name);
   const [phone, setPhone] = useState(member.phoneNumber);
@@ -33,6 +41,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClos
   const [expiryDate, setExpiryDate] = useState(format(member.expiryDate, 'yyyy-MM-dd'));
   const [notes, setNotes] = useState(member.notes);
   const [markFullyPaid, setMarkFullyPaid] = useState(false);
+  const [extras, setExtras] = useState<MemberExtras>(() => extrasFromMember(member));
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -43,6 +52,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClos
       setStartDate(format(member.startDate, 'yyyy-MM-dd'));
       setExpiryDate(format(member.expiryDate, 'yyyy-MM-dd'));
       setNotes(member.notes); setMarkFullyPaid(false); setErrors({});
+      setExtras(extrasFromMember(member));
     }
   }, [isOpen, member]);
 
@@ -76,6 +86,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClos
       expiry_date: new Date(expiryDate).getTime(),
       notes: notes.trim(),
       due_amount: markFullyPaid ? 0 : member.dueAmount,
+      ...extrasToColumns(extras, membersList),
     });
 
     if (result.error) {
@@ -115,6 +126,20 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClos
           <Select label="Duration" options={state.settings.durations} value={duration} onChange={e => setDuration(e.target.value)} />
           <Input label="Start Date" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
           <Input label="Expiry Date" type="date" value={expiryDate} onChange={e => setExpiryDate(e.target.value)} />
+          {/* Personal details sit below the subscription fields — same PIN gate,
+              since a birthday or handle is still a change to their record. The
+              consent tick is the exception: it lives on the profile as a
+              one-tap toggle, because it gets flipped far too often for a PIN. */}
+          <div style={{ marginTop: '8px' }}>
+            <MemberExtrasFields
+              value={extras}
+              onChange={setExtras}
+              roster={membersList}
+              excludeMemberId={member.id}
+              hideConsent
+            />
+          </div>
+
           <textarea
             rows={3}
             value={notes}

@@ -1,5 +1,5 @@
 import { isSameMonth, addDays, addWeeks, addMonths, addYears, startOfDay, format } from 'date-fns';
-import { Member } from '../types';
+import { Member, MONTH_NAMES } from '../types';
 
 export const isExpired = (member: Member) => Date.now() > member.expiryDate;
 
@@ -91,5 +91,66 @@ export const formatTrialTime = (time?: string | null): string => {
   const hour = h % 12 === 0 ? 12 : h % 12;
   return `${hour}:${String(m).padStart(2, '0')} ${suffix}`;
 };
+
+// ── Birthdays ────────────────────────────────────────────────────────────────
+// Birthdays are a day + month (+ an optional year), never a full timestamp, so
+// they get their own helpers rather than reusing the epoch-ms ones above.
+
+/**
+ * This year's occurrence of a birthday, at start of day. Rolls to next year
+ * once it has passed, so "days away" is never negative.
+ *
+ * A 29 Feb birthday lands on 1 March in a non-leap year — the member still
+ * gets wished, which is the whole point.
+ */
+export const nextBirthdayDate = (day: number, month: number, todayMs?: number): Date => {
+  const today = startOfDay(todayMs !== undefined ? new Date(todayMs) : new Date());
+  // new Date(2027, 1, 29) rolls to 1 March. That is exactly what a 29 Feb
+  // birthday should do in a non-leap year, so the overflow is left alone.
+  const build = (year: number) => startOfDay(new Date(year, month - 1, day));
+
+  const thisYear = build(today.getFullYear());
+  return thisYear.getTime() >= today.getTime() ? thisYear : build(today.getFullYear() + 1);
+};
+
+/**
+ * Whole days until the next occurrence of this birthday. 0 = today.
+ *
+ * `todayMs` exists because the server runs in UTC while the gym runs in IST:
+ * at 6am IST it is still "yesterday" in UTC, which would show today's birthday
+ * as tomorrow's on the busiest hour of the day. Server-side callers pass the
+ * browser's midnight in, the same way fetchTodayAttendance does.
+ */
+export const daysUntilBirthday = (day: number, month: number, todayMs?: number): number =>
+  Math.round(
+    (nextBirthdayDate(day, month, todayMs).getTime() -
+      startOfDay(todayMs !== undefined ? new Date(todayMs) : new Date()).getTime()) / 86400000
+  );
+
+/** The age they turn on their next birthday, or null when the year is unknown. */
+export const turningAge = (
+  day: number,
+  month: number,
+  year?: number | null,
+  todayMs?: number
+): number | null => (year ? nextBirthdayDate(day, month, todayMs).getFullYear() - year : null);
+
+/** "14 March" — or "14 March 1996" when the year is known and asked for. */
+export const formatBirthday = (day: number, month: number, year?: number | null, withYear = false): string => {
+  const base = `${day} ${MONTH_NAMES[month - 1] ?? ''}`.trim();
+  return withYear && year ? `${base} ${year}` : base;
+};
+
+/** "today" / "tomorrow" / "in 5 days" — for the birthday card's subline. */
+export const birthdayCountdown = (day: number, month: number, todayMs?: number): string => {
+  const d = daysUntilBirthday(day, month, todayMs);
+  if (d === 0) return 'today';
+  if (d === 1) return 'tomorrow';
+  return `in ${d} days`;
+};
+
+/** Days in a month, ignoring leap years — 29 Feb stays selectable. */
+export const daysInMonth = (month: number): number =>
+  [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 31;
 
 export { isSameMonth };

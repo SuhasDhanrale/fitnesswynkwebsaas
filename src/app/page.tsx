@@ -10,6 +10,8 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AddMemberModal } from '@/components/modals/AddMemberModal';
 import { LogPaymentModal } from '@/components/modals/LogPaymentModal';
+import { MemberDetailDrawer } from '@/components/modals/MemberDetailDrawer';
+import { BirthdayCard } from '@/components/dashboard/BirthdayCard';
 import { useDashboardStats } from '@/hooks/useDashboardStats';
 import { usePayments } from '@/hooks/useFinanceData';
 
@@ -20,6 +22,7 @@ export default function Dashboard() {
   const router = useRouter();
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [logPaymentOpen, setLogPaymentOpen] = useState(false);
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
 
   const { data: stats, isLoading: statsLoading } = useDashboardStats();
   const { data: paymentsData, isLoading: paymentsLoading } = usePayments(0, 5);
@@ -74,6 +77,8 @@ export default function Dashboard() {
           </div>
         )}
 
+        <BirthdayCard onSelectMember={setSelectedMemberId} />
+
         <div className={styles.columns}>
           <div className={styles.sectionCard}>
             <h3 className={styles.sectionTitle}>Recent Payments</h3>
@@ -118,6 +123,11 @@ export default function Dashboard() {
 
       <AddMemberModal isOpen={addMemberOpen} onClose={() => setAddMemberOpen(false)} />
       <LogPaymentModal isOpen={logPaymentOpen} onClose={() => setLogPaymentOpen(false)} />
+      <MemberDetailDrawer
+        memberId={selectedMemberId}
+        onClose={() => setSelectedMemberId(null)}
+        onOpenMember={setSelectedMemberId}
+      />
     </>
   );
 }

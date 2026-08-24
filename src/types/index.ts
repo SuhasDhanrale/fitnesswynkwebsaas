@@ -13,7 +13,48 @@ export interface Member {
   status: 'active' | 'on_hold' | 'cancelled' | 'inactive';
   cancellationNote: string | null;
   cancellationDate: number | null;
+
+  // ── Optional profile ───────────────────────────────────────────────────────
+  // Never required to save a member. Each one earns its keep somewhere in the
+  // app: birthdays drive the wish card, the handle drives Instagram tagging,
+  // the referral credits the referrer, consent drives the chase list.
+
+  /** 1-31. Always set together with birthMonth, or both null. */
+  birthDay: number | null;
+  /** 1-12. */
+  birthMonth: number | null;
+  /** Optional even when day/month are known — plenty of members skip the year. */
+  birthYear: number | null;
+  /** Bare handle, no '@' and no URL. Normalised on save. */
+  instagramHandle: string | null;
+  /** Set when the referrer is on the roster; null for an outside referral. */
+  referredByMemberId: string | null;
+  /** Set whenever a referral was recorded, whether or not they are a member. */
+  referredByName: string | null;
+  consentFormSigned: boolean;
+  /** Stamped the moment consent is ticked on. */
+  consentSignedAt: number | null;
 }
+
+/** A member with a birthday, resolved against the current year. */
+export interface MemberBirthday {
+  id: string;
+  name: string;
+  phoneNumber: string;
+  instagramHandle: string | null;
+  birthDay: number;
+  birthMonth: number;
+  birthYear: number | null;
+  /** Whole days until this year's birthday. 0 = today. */
+  daysAway: number;
+  /** Age they are turning, or null when the birth year is unknown. */
+  turningAge: number | null;
+}
+
+export const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
 
 export interface MemberReminder {
   id: string;

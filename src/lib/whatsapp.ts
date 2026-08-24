@@ -19,3 +19,13 @@ export const buildMemberWhatsApp = (phone: string, name: string, expiryFormatted
   const message = `Hello ${name}, your membership at FitnessWynk expires on ${expiryFormatted}. Please pay to renew! - FitnessWynk`;
   return buildWhatsAppLink(phone, message);
 };
+
+export const buildBirthdayWhatsApp = (phone: string, name: string, gymName: string): string => {
+  const message = `Happy Birthday ${name}! 🎂🎉\n\nWishing you a fantastic year ahead — full of strength, energy and PRs. 💪\n\nThe whole team at ${gymName} is celebrating with you today!`;
+  return buildWhatsAppLink(phone, message);
+};
+
+export const buildConsentReminderWhatsApp = (phone: string, name: string, gymName: string): string => {
+  const message = `Hi ${name}! 👋 Just a quick reminder — we still need your signed consent form on file at ${gymName}. Please drop by the desk on your next visit, it takes a minute. Thanks!`;
+  return buildWhatsAppLink(phone, message);
+};

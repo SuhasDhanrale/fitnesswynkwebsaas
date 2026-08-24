@@ -10,6 +10,13 @@ import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Stepper } from '@/components/ui/Stepper';
 import { SmartInput } from '@/components/ui/SmartInput';
+import {
+  MemberExtrasFields,
+  emptyExtras,
+  extrasToMember,
+  hasExtras,
+  type MemberExtras,
+} from '@/components/members/MemberExtrasFields';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
@@ -52,6 +59,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [allowDuplicatePhone, setAllowDuplicatePhone] = useState(false);
+  const [extras, setExtras] = useState<MemberExtras>(emptyExtras);
   
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -88,7 +96,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
   const expiryMs = endDate ? new Date(endDate).getTime() : calcEndDate(startMs, duration);
 
   // Form is dirty if user has typed anything meaningful
-  const isDirty = name.trim().length > 0 || phone.trim().length > 0;
+  const isDirty = name.trim().length > 0 || phone.trim().length > 0 || hasExtras(extras);
 
   const validateStep1 = () => {
     const errs: Record<string, string> = {};
@@ -153,6 +161,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
         status: 'active',
         cancellationNote: null,
         cancellationDate: null,
+        ...extrasToMember(extras, membersList),
         initialPayments,
       });
 
@@ -178,6 +187,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
 
   const handleClose = () => {
     setName(''); setPhone(''); setNotes(''); setErrors({});
+    setExtras(emptyExtras);
     setPayingNow(''); setTotalFee('');
     setCashAmount(''); setUpiAmount('');
     setAllowDuplicatePhone(false);
@@ -262,6 +272,15 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
                 )}
               </div>
             </div>
+
+            {/* Optional profile. Collapsed by default so the 10-second path to
+                "Next" is untouched, and remembers however it was last left. */}
+            <MemberExtrasFields
+              value={extras}
+              onChange={setExtras}
+              roster={membersList}
+              collapsible
+            />
           </div>
         )}
 

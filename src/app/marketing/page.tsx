@@ -5,6 +5,7 @@ import { useApp } from '@/context/AppContext';
 import { useToast } from '@/components/ui/Toast';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
+import { BirthdayShoutout } from '@/components/marketing/BirthdayShoutout';
 import styles from './page.module.css';
 
 type Audience = 'All Active Members' | 'Expired Members';
@@ -61,6 +62,8 @@ export default function Marketing() {
           Copy &amp; Open WhatsApp
         </Button>
       </div>
+
+      <BirthdayShoutout />
     </div>
   );
 }

@@ -12,14 +12,17 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { MemberDetailDrawer } from '@/components/modals/MemberDetailDrawer';
 import { AddMemberModal } from '@/components/modals/AddMemberModal';
 import { useMembers } from '@/hooks/useMembers';
-import { isExpired, daysRemaining, getMemberDisplayStatus, statusLabel } from '@/lib/dateUtils';
+import { isExpired, daysRemaining, getMemberDisplayStatus, statusLabel, daysUntilBirthday, formatBirthday } from '@/lib/dateUtils';
 import { fetchMemberActivityStats } from '@/lib/queries';
 import { format, subDays, startOfDay, endOfDay, startOfMonth } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 
 import styles from './page.module.css';
 
-type StatusFilter = 'All' | 'Active' | 'OnHold' | 'Expired' | 'Cancelled' | 'Inactive';
+type StatusFilter = 'All' | 'Active' | 'OnHold' | 'Expired' | 'Cancelled' | 'Inactive' | 'ConsentPending';
+
+/** Birthdays inside this many days earn a 🎂 next to the name. */
+const BIRTHDAY_FLAG_DAYS = 7;
 
 /** "All" is the live roster (active + expired); ended states have their own chip. */
 const STATUS_CHIPS: { value: StatusFilter; label: string; dotColor?: string }[] = [
@@ -29,7 +32,29 @@ const STATUS_CHIPS: { value: StatusFilter; label: string; dotColor?: string }[] 
   { value: 'OnHold', label: 'On Hold', dotColor: '#F59E0B' },
   { value: 'Cancelled', label: 'Cancelled', dotColor: '#374151' },
   { value: 'Inactive', label: 'Inactive', dotColor: '#9CA3AF' },
+  // Paperwork, not lifecycle — hence no status dot.
+  { value: 'ConsentPending', label: 'Consent Pending' },
 ];
+
+/**
+ * 🎂 beside a name in the week before a birthday.
+ *
+ * Deliberately just a marker with a tooltip, not a button: the roster is for
+ * scanning, and the actions live one tap away on the member's profile.
+ */
+const BirthdayFlag: React.FC<{ day: number | null; month: number | null }> = ({ day, month }) => {
+  if (day === null || month === null) return null;
+  const away = daysUntilBirthday(day, month);
+  if (away > BIRTHDAY_FLAG_DAYS) return null;
+  return (
+    <span
+      className={styles.birthdayFlag}
+      title={`Birthday ${formatBirthday(day, month)} — ${away === 0 ? 'today' : away === 1 ? 'tomorrow' : `in ${away} days`}`}
+    >
+      🎂
+    </span>
+  );
+};
 
 const iso = (d: Date) => format(d, 'yyyy-MM-dd');
 
@@ -310,7 +335,10 @@ export default function MembersDirectory() {
                   {/* Mobile View Top Row */}
                   <div className={`${styles.mobileRow} ${styles.mobileOnly}`}>
                     <div>
-                      <div className={styles.memberName}>{member.name}</div>
+                      <div className={styles.memberName}>
+                        {member.name}
+                        <BirthdayFlag day={member.birthDay} month={member.birthMonth} />
+                      </div>
                       <div className={styles.memberPhone}>{member.phoneNumber}</div>
                     </div>
                     <div className={styles.badges}>
@@ -321,7 +349,10 @@ export default function MembersDirectory() {
 
                   {/* Desktop View Column 1 */}
                   <div className={styles.desktopOnly}>
-                    <div className={styles.memberName}>{member.name}</div>
+                    <div className={styles.memberName}>
+                      {member.name}
+                      <BirthdayFlag day={member.birthDay} month={member.birthMonth} />
+                    </div>
                     <div className={styles.memberPhone}>{member.phoneNumber}</div>
                   </div>
 
@@ -366,7 +397,11 @@ export default function MembersDirectory() {
         </div>
       </div>
 
-      <MemberDetailDrawer memberId={selectedMemberId} onClose={() => setSelectedMemberId(null)} />
+      <MemberDetailDrawer
+        memberId={selectedMemberId}
+        onClose={() => setSelectedMemberId(null)}
+        onOpenMember={setSelectedMemberId}
+      />
       <AddMemberModal isOpen={addMemberOpen} onClose={() => setAddMemberOpen(false)} />
     </>
   );

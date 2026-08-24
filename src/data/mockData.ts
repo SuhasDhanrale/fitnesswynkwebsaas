@@ -20,7 +20,19 @@ export const mockSettings: GymSettings = {
   enableSmartEntry: false,
 };
 
-const defaultStatus = { status: 'active' as const, cancellationNote: null, cancellationDate: null };
+const defaultStatus = {
+  status: 'active' as const,
+  cancellationNote: null,
+  cancellationDate: null,
+  birthDay: null,
+  birthMonth: null,
+  birthYear: null,
+  instagramHandle: null,
+  referredByMemberId: null,
+  referredByName: null,
+  consentFormSigned: false,
+  consentSignedAt: null,
+};
 
 export const mockMembers: Member[] = [
   // ACTIVE — healthy

@@ -1,0 +1,209 @@
+/* Matches the other cards in the member drawer. */
+.card {
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.cardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.cardTitle {
+  font-family: var(--font-heading);
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.rowHighlight {
+  background: var(--color-primary-light);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  margin: 0 calc(var(--space-3) * -1);
+}
+
+.rowCredit {
+  background: var(--color-active-bg);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  margin: 0 calc(var(--space-3) * -1);
+}
+
+.icon {
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+.rowHighlight .icon {
+  color: var(--color-text-primary);
+}
+
+.rowCredit .icon {
+  color: var(--color-active-text);
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+
+.label {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.value {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: var(--font-body);
+  align-self: flex-start;
+}
+
+.link:hover {
+  color: var(--color-warning-text);
+}
+
+/* ── Copy handle ──────────────────────────────────────────────────────────── */
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px var(--space-3);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.iconButton:hover {
+  border-color: var(--color-text-disabled);
+  color: var(--color-text-primary);
+}
+
+.iconButtonText {
+  display: none;
+}
+
+@media (min-width: 400px) {
+  .iconButtonText {
+    display: inline;
+  }
+}
+
+/* ── Empty-state prompts ──────────────────────────────────────────────────── */
+
+.prompt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1.5px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.prompt:hover {
+  border-color: var(--color-primary);
+  color: var(--color-text-primary);
+}
+
+/* ── Consent toggle ───────────────────────────────────────────────────────── */
+
+.consent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1.5px solid transparent;
+  font-family: var(--font-body);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--transition-fast, 150ms ease);
+}
+
+.consent:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.consentOn {
+  background: var(--color-active-bg);
+  color: var(--color-active-text);
+}
+
+.consentOn .value {
+  color: var(--color-active-text);
+}
+
+.consentOff {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.consentOff .value {
+  color: var(--color-warning-text);
+}
+
+.consent:hover:not(:disabled) {
+  border-color: currentColor;
+}

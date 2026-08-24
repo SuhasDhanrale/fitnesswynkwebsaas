@@ -18,6 +18,7 @@ import { RenewMemberModal } from '@/components/modals/RenewMemberModal';
 import { ConfirmPinModal } from '@/components/modals/ConfirmPinModal';
 import { PaymentDetailModal } from '@/components/modals/PaymentDetailModal';
 import { EndMembershipModal } from '@/components/modals/EndMembershipModal';
+import { MemberProfileCard } from '@/components/members/MemberProfileCard';
 import { daysRemaining, getMemberDisplayStatus } from '@/lib/dateUtils';
 import { reactivateMember } from '@/lib/actions';
 import { buildMemberWhatsApp, buildCallLink } from '@/lib/whatsapp';
@@ -27,9 +28,11 @@ import styles from './MemberDetailDrawer.module.css';
 interface MemberDetailDrawerProps {
   memberId: string | null;
   onClose: () => void;
+  /** Lets the "referred by" link jump to the referrer's profile. */
+  onOpenMember?: (memberId: string) => void;
 }
 
-export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId, onClose }) => {
+export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId, onClose, onOpenMember }) => {
   const { logAction } = useAuth();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<'payments' | 'attendance'>('payments');
@@ -169,6 +172,12 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
               <Button variant="primary" fullWidth onClick={() => setRenewOpen(true)}>Renew Membership</Button>
             </div>
           </div>
+
+          <MemberProfileCard
+            member={member}
+            onEdit={() => setEditOpen(true)}
+            onOpenMember={onOpenMember}
+          />
 
           <div className={styles.card}>
             <div className={styles.tabs}>
