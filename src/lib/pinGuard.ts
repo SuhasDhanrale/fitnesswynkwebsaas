@@ -18,7 +18,14 @@ import { readDeviceTrustVersion } from './session';
  * through 10,000 PINs takes roughly five and a half years.
  */
 const POLICY = {
-  trusted: { max: 5, windowMs: 60 * 60 * 1000 },
+  // Deliberately roomy. This bucket is shared by every trusted device, so a
+  // tight limit would let one person fumbling the PIN on the front desk tablet
+  // lock the whole team out. It only bites after N failures with no successful
+  // login in between — a correct PIN wipes the count — and the real answer to a
+  // stolen device is "Forget all other devices", which drops it to `unknown`.
+  trusted: { max: 10, windowMs: 60 * 60 * 1000 },
+  // Global on purpose: rotating IP addresses or browsers costs an attacker
+  // nothing, so every unrecognised device shares one counter.
   unknown: { max: 5, windowMs: 24 * 60 * 60 * 1000 },
 } as const;
 
