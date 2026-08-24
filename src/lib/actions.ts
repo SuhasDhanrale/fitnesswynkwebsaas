@@ -3,7 +3,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { sql } from './db';
 import { assertAppSession } from './session';
-import { Member, Payment } from '../types';
+import { EnquiryStatus, LeadQuality, Member, Payment } from '../types';
 
 type ActionResult = { error?: string };
 
@@ -277,37 +277,125 @@ export async function addEnquiry(data: {
   name: string;
   phone_number: string;
   location: string | null;
-  source: string | null;
+  source: string;
+  referred_by_member_id: string | null;
+  referred_by_name: string | null;
   plan_of_interest: string;
+  lead_quality: LeadQuality;
+  enquiry_date: number;
+  next_followup_date: number | null;
   notes: string;
 }): Promise<ActionResult> {
   const auth = requireSession();
   if (auth) return auth;
 
+  const id = uuidv4();
+  const now = Date.now();
+  const remark = data.notes.trim();
+
+  // A lead with a follow-up date already booked is past 'new'.
+  const status: EnquiryStatus = data.next_followup_date ? 'followup' : 'new';
+
   try {
-    await sql`
-      insert into public.enquiries (
-        id, name, phone_number, location, source, plan_of_interest,
-        notes, is_converted, timestamp
-      ) values (
-        ${uuidv4()}::uuid, ${data.name}, ${data.phone_number}, ${data.location},
-        ${data.source}, ${data.plan_of_interest}, ${data.notes}, false, ${Date.now()}
-      )
-    `;
+    const statements = [
+      sql`
+        insert into public.enquiries (
+          id, name, phone_number, location, source,
+          referred_by_member_id, referred_by_name,
+          plan_of_interest, notes, is_converted, timestamp,
+          status, lead_quality, enquiry_date, next_followup_date, trial_booked
+        ) values (
+          ${id}::uuid, ${data.name}, ${data.phone_number}, ${data.location}, ${data.source},
+          ${data.referred_by_member_id}::uuid, ${data.referred_by_name},
+          ${data.plan_of_interest}, ${data.notes}, false, ${now},
+          ${status}, ${data.lead_quality}, ${data.enquiry_date}, ${data.next_followup_date}, false
+        )
+      `,
+    ];
+
+    if (remark) {
+      statements.push(sql`
+        insert into public.enquiry_remarks (enquiry_id, note, created_at)
+        values (${id}::uuid, ${remark}, ${now})
+      `);
+    }
+
+    await Promise.all(statements);
     return ok();
   } catch (error) {
     return err(error);
   }
 }
 
-export async function toggleEnquiryConverted(id: string, isConverted: boolean): Promise<ActionResult> {
+/**
+ * Derives the pipeline stage from what actually happened, so Sumeet updates one
+ * thing rather than two. An explicit status the user picked always wins; this
+ * only advances a lead that the events have moved past.
+ */
+function deriveStatus(current: EnquiryStatus, data: {
+  trial_booked: boolean;
+  trial_date: number | null;
+  trial_attended: boolean | null;
+  next_followup_date: number | null;
+}): EnquiryStatus {
+  // Closed leads stay closed until explicitly reopened.
+  if (current === 'converted' || current === 'lost') return current;
+
+  if (data.trial_attended === true) return 'trial_attended';
+  if (data.trial_booked && data.trial_date) {
+    return current === 'trial_attended' ? current : 'trial_booked';
+  }
+  if (data.next_followup_date) {
+    // Don't drag a lead backwards from a trial stage just because a call is booked.
+    return current === 'new' || current === 'contacted' ? 'followup' : current;
+  }
+  return current;
+}
+
+export async function updateEnquiry(
+  id: string,
+  currentStatus: EnquiryStatus,
+  data: {
+    status: EnquiryStatus;
+    lead_quality: LeadQuality;
+    plan_of_interest: string;
+    trial_booked: boolean;
+    trial_date: number | null;
+    trial_time: string | null;
+    trial_attended: boolean | null;
+    last_contact_date: number | null;
+    next_followup_date: number | null;
+    expected_joining_date: number | null;
+  }
+): Promise<ActionResult> {
   const auth = requireSession();
   if (auth) return auth;
 
+  // If the user changed the status by hand, honour it. Otherwise let the trial
+  // and follow-up fields move the lead along.
+  const status =
+    data.status !== currentStatus ? data.status : deriveStatus(currentStatus, data);
+
+  // Clearing the trial toggle clears the trial detail with it, so a card can
+  // never show a date for a trial that is no longer booked.
+  const trialDate = data.trial_booked ? data.trial_date : null;
+  const trialTime = data.trial_booked ? data.trial_time : null;
+  const trialAttended = data.trial_booked ? data.trial_attended : null;
+
   try {
     await sql`
-      update public.enquiries
-      set is_converted = ${isConverted}
+      update public.enquiries set
+        status                = ${status},
+        lead_quality          = ${data.lead_quality},
+        plan_of_interest      = ${data.plan_of_interest},
+        trial_booked          = ${data.trial_booked},
+        trial_date            = ${trialDate},
+        trial_time            = ${trialTime},
+        trial_attended        = ${trialAttended},
+        last_contact_date     = ${data.last_contact_date},
+        next_followup_date    = ${data.next_followup_date},
+        expected_joining_date = ${data.expected_joining_date},
+        is_converted          = ${status === 'converted'}
       where id = ${id}::uuid
     `;
     return ok();
@@ -316,12 +404,106 @@ export async function toggleEnquiryConverted(id: string, isConverted: boolean): 
   }
 }
 
-export async function deleteEnquiry(id: string): Promise<ActionResult> {
+/** Adds a dated entry to the conversation history and stamps Last Contact. */
+export async function addEnquiryRemark(id: string, note: string): Promise<ActionResult> {
+  const auth = requireSession();
+  if (auth) return auth;
+
+  const text = note.trim();
+  if (!text) return ok();
+
+  const now = Date.now();
+
+  try {
+    await Promise.all([
+      sql`
+        insert into public.enquiry_remarks (enquiry_id, note, created_at)
+        values (${id}::uuid, ${text}, ${now})
+      `,
+      // Talking to them IS contact — a lead sitting on 'new' has now been reached.
+      sql`
+        update public.enquiries
+           set last_contact_date = ${now},
+               status = case when status = 'new' then 'contacted' else status end
+         where id = ${id}::uuid
+      `,
+    ]);
+    return ok();
+  } catch (error) {
+    return err(error);
+  }
+}
+
+export async function markEnquiryConverted(id: string): Promise<ActionResult> {
   const auth = requireSession();
   if (auth) return auth;
 
   try {
-    await sql`delete from public.enquiries where id = ${id}::uuid`;
+    await sql`
+      update public.enquiries
+         set status = 'converted',
+             is_converted = true,
+             converted_date = ${Date.now()},
+             next_followup_date = null,
+             lost_reason = null,
+             lost_note = null,
+             lost_date = null
+       where id = ${id}::uuid
+    `;
+    return ok();
+  } catch (error) {
+    return err(error);
+  }
+}
+
+/** Replaces delete. The enquiry is kept, with a reason, and can be reopened. */
+export async function markEnquiryLost(
+  id: string,
+  reason: string,
+  note: string
+): Promise<ActionResult> {
+  const auth = requireSession();
+  if (auth) return auth;
+
+  try {
+    await sql`
+      update public.enquiries
+         set status = 'lost',
+             is_converted = false,
+             lost_reason = ${reason},
+             lost_note = ${note.trim() || null},
+             lost_date = ${Date.now()},
+             next_followup_date = null,
+             converted_date = null
+       where id = ${id}::uuid
+    `;
+    return ok();
+  } catch (error) {
+    return err(error);
+  }
+}
+
+/** Puts a closed lead back in the working list. */
+export async function reopenEnquiry(id: string): Promise<ActionResult> {
+  const auth = requireSession();
+  if (auth) return auth;
+
+  try {
+    await sql`
+      update public.enquiries
+         set status = case
+               when trial_attended = true then 'trial_attended'
+               when trial_booked = true and trial_date is not null then 'trial_booked'
+               when last_contact_date is not null then 'contacted'
+               else 'new'
+             end,
+             is_converted = false,
+             lost_reason = null,
+             lost_note = null,
+             lost_date = null,
+             converted_date = null
+       where id = ${id}::uuid
+    `;
     return ok();
   } catch (error) {
     return err(error);

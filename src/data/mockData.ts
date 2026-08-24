@@ -83,9 +83,27 @@ export const mockExpenses: Expense[] = [
 ];
 
 export const mockEnquiries: Enquiry[] = [
-  { id: uuidv4(), name: 'Ankit Sharma', phoneNumber: '9001122334', planOfInterest: 'CrossFit', notes: 'Will join next month, student', isConverted: false, timestamp: now - d(2) },
-  { id: uuidv4(), name: 'Meena Joshi', phoneNumber: '8800990011', planOfInterest: 'Weight Training', notes: 'Wants evening batch only', isConverted: false, timestamp: now - d(5) },
-  { id: uuidv4(), name: 'Sneha Gupta', phoneNumber: '6543210987', planOfInterest: 'Yearly Pro', notes: 'Converted to Yearly Pro membership', isConverted: true, timestamp: now - d(4) },
+  {
+    id: uuidv4(), name: 'Ankit Sharma', phoneNumber: '9001122334', planOfInterest: 'CrossFit',
+    notes: 'Will join next month, student', isConverted: false, timestamp: now - d(2),
+    source: 'Instagram', status: 'followup', leadQuality: 'hot', enquiryDate: now - d(2),
+    trialBooked: false, lastContactDate: now - d(1), nextFollowupDate: now - d(1),
+    latestRemark: 'Will join next month, student', latestRemarkDate: now - d(2), remarkCount: 1,
+  },
+  {
+    id: uuidv4(), name: 'Meena Joshi', phoneNumber: '8800990011', planOfInterest: 'Weight Training',
+    notes: 'Wants evening batch only', isConverted: false, timestamp: now - d(5),
+    source: 'Walk-in', status: 'trial_booked', leadQuality: 'warm', enquiryDate: now - d(5),
+    trialBooked: true, trialDate: now + d(1), trialTime: '19:00',
+    latestRemark: 'Wants evening batch only', latestRemarkDate: now - d(5), remarkCount: 1,
+  },
+  {
+    id: uuidv4(), name: 'Sneha Gupta', phoneNumber: '6543210987', planOfInterest: 'Yearly Pro',
+    notes: 'Converted to Yearly Pro membership', isConverted: true, timestamp: now - d(4),
+    source: 'Referral', referredByName: 'Ankit Sharma', status: 'converted', leadQuality: 'hot',
+    enquiryDate: now - d(4), trialBooked: true, trialDate: now - d(3), trialAttended: true,
+    convertedDate: now - d(2), remarkCount: 0,
+  },
 ];
 
 export const mockAnnouncements: Announcement[] = [

@@ -70,16 +70,101 @@ export interface ScheduledExpense {
 }
 
 // Enquiry (from Enquiry data class)
+
+/** Pipeline stage. One value at a time — a lead is never in two places. */
+export type EnquiryStatus =
+  | 'new'
+  | 'contacted'
+  | 'followup'
+  | 'trial_booked'
+  | 'trial_attended'
+  | 'converted'
+  | 'lost';
+
+/** How likely they are to join — Sumeet's judgement, separate from the stage. */
+export type LeadQuality = 'hot' | 'warm' | 'cold';
+
+export const ENQUIRY_STATUS_LABELS: Record<EnquiryStatus, string> = {
+  new: 'New',
+  contacted: 'Contacted',
+  followup: 'Follow-up',
+  trial_booked: 'Trial Booked',
+  trial_attended: 'Trial Attended',
+  converted: 'Converted',
+  lost: 'Lost',
+};
+
+export const LEAD_QUALITY_LABELS: Record<LeadQuality, string> = {
+  hot: 'Hot',
+  warm: 'Warm',
+  cold: 'Cold',
+};
+
+export const ENQUIRY_SOURCES = [
+  'Instagram',
+  'Google',
+  'Referral',
+  'Walk-in',
+  'Local Advertisement',
+  'Old Member / Renewal',
+  'Other',
+] as const;
+
+export const LOST_REASONS = [
+  'Too expensive',
+  'Joined elsewhere',
+  'Too far',
+  'Not interested',
+  'No response',
+  'Other',
+] as const;
+
+export interface EnquiryRemark {
+  id: string;
+  enquiryId: string;
+  note: string;
+  createdAt: number;
+}
+
 export interface Enquiry {
   id: string;
   name: string;
   phoneNumber: string;
   planOfInterest: string;
   notes: string;
+  /** Mirror of status === 'converted'. Kept in sync for backward compatibility. */
   isConverted: boolean;
+  /** Row creation time. Enquiry Date is what the UI shows. */
   timestamp: number;
   location?: string;
   source?: string;
+
+  status: EnquiryStatus;
+  leadQuality?: LeadQuality;
+  enquiryDate: number;
+
+  /** Only meaningful when source === 'Referral'. */
+  referredByMemberId?: string;
+  referredByName?: string;
+
+  trialBooked: boolean;
+  trialDate?: number;
+  trialTime?: string;
+  trialAttended?: boolean;
+
+  lastContactDate?: number;
+  nextFollowupDate?: number;
+  expectedJoiningDate?: number;
+  convertedDate?: number;
+
+  lostReason?: string;
+  lostNote?: string;
+  lostDate?: number;
+
+  /** Newest entry from enquiry_remarks, joined in for the card. */
+  latestRemark?: string;
+  latestRemarkDate?: number;
+  remarkCount: number;
 }
 
 // Announcement

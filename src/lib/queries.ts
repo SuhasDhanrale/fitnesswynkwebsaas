@@ -5,6 +5,8 @@ import { assertAppSession } from './session';
 import {
   Attendance,
   Enquiry,
+  EnquiryRemark,
+  EnquiryStatus,
   Expense,
   GymSettings,
   Member,
@@ -110,17 +112,49 @@ function mapExpense(e: Row): Expense {
   };
 }
 
+const num = (v: unknown): number | undefined =>
+  v === null || v === undefined ? undefined : Number(v);
+
 function mapEnquiry(e: Row): Enquiry {
+  const status = ((e.status as EnquiryStatus) || 'new') as EnquiryStatus;
+
   return {
     id: e.id as string,
     name: e.name as string,
     phoneNumber: e.phone_number as string,
     planOfInterest: (e.plan_of_interest as string) || '',
     notes: (e.notes as string) || '',
-    isConverted: (e.is_converted as boolean) ?? false,
+    isConverted: status === 'converted',
     timestamp: Number(e.timestamp),
     location: (e.location as string) || undefined,
     source: (e.source as string) || undefined,
+
+    status,
+    leadQuality: (e.lead_quality as Enquiry['leadQuality']) || undefined,
+    enquiryDate: num(e.enquiry_date) ?? Number(e.timestamp),
+
+    referredByMemberId: (e.referred_by_member_id as string) || undefined,
+    referredByName: (e.referred_by_name as string) || undefined,
+
+    trialBooked: (e.trial_booked as boolean) ?? false,
+    trialDate: num(e.trial_date),
+    trialTime: (e.trial_time as string) || undefined,
+    trialAttended: e.trial_attended === null || e.trial_attended === undefined
+      ? undefined
+      : (e.trial_attended as boolean),
+
+    lastContactDate: num(e.last_contact_date),
+    nextFollowupDate: num(e.next_followup_date),
+    expectedJoiningDate: num(e.expected_joining_date),
+    convertedDate: num(e.converted_date),
+
+    lostReason: (e.lost_reason as string) || undefined,
+    lostNote: (e.lost_note as string) || undefined,
+    lostDate: num(e.lost_date),
+
+    latestRemark: (e.latest_remark as string) || undefined,
+    latestRemarkDate: num(e.latest_remark_date),
+    remarkCount: Number(e.remark_count ?? 0),
   };
 }
 
@@ -306,8 +340,48 @@ export async function fetchScheduledExpenses(): Promise<ScheduledExpense[]> {
 export async function fetchEnquiries(): Promise<Enquiry[]> {
   requireSession();
 
-  const rows = await sql`select * from public.enquiries order by timestamp desc` as Row[];
+  // The latest remark is joined in so a card can show "what did we last discuss"
+  // without a per-enquiry round trip. Full history comes from fetchEnquiryRemarks.
+  const rows = await sql`
+    select
+      e.*,
+      r.note        as latest_remark,
+      r.created_at  as latest_remark_date,
+      coalesce(rc.remark_count, 0) as remark_count
+    from public.enquiries e
+    left join lateral (
+      select note, created_at
+        from public.enquiry_remarks
+       where enquiry_id = e.id
+       order by created_at desc
+       limit 1
+    ) r on true
+    left join lateral (
+      select count(*)::int as remark_count
+        from public.enquiry_remarks
+       where enquiry_id = e.id
+    ) rc on true
+    order by coalesce(e.enquiry_date, e.timestamp) desc
+  ` as Row[];
+
   return rows.map(mapEnquiry);
+}
+
+export async function fetchEnquiryRemarks(enquiryId: string): Promise<EnquiryRemark[]> {
+  requireSession();
+
+  const rows = await sql`
+    select * from public.enquiry_remarks
+     where enquiry_id = ${enquiryId}::uuid
+     order by created_at desc
+  ` as Row[];
+
+  return rows.map((r) => ({
+    id: r.id as string,
+    enquiryId: r.enquiry_id as string,
+    note: r.note as string,
+    createdAt: Number(r.created_at),
+  }));
 }
 
 export async function fetchTodayAttendance(todayMidnight: number): Promise<Attendance[]> {

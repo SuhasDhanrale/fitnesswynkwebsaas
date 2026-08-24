@@ -9,6 +9,8 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   options: { value: string; label: string }[] | string[];
   error?: string;
   helperText?: string;
+  /** Shows a red asterisk in the label. Opt-in — nothing else changes. */
+  requiredMark?: boolean;
 }
 
 export const Select: React.FC<SelectProps> = ({
@@ -16,6 +18,7 @@ export const Select: React.FC<SelectProps> = ({
   options,
   error,
   helperText,
+  requiredMark = false,
   className = '',
   id,
   ...props
@@ -38,6 +41,7 @@ export const Select: React.FC<SelectProps> = ({
       </select>
       <label htmlFor={selectId} className={styles.label}>
         {label}
+        {requiredMark && <span className={styles.required} aria-hidden="true">*</span>}
       </label>
       <div className={styles.icon}>
         <ChevronDown size={20} />

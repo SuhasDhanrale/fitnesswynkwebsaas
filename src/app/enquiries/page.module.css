@@ -1,7 +1,7 @@
 .container {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .header {
@@ -9,22 +9,193 @@
   justify-content: flex-end;
 }
 
+/* ── Summary strip ────────────────────────────────────────────────────────
+   Six counts, each one a filter. The red tile is the only thing on the page
+   that should make Sumeet act, so nothing else competes with it. */
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-3);
+}
+
+.statCard {
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-body);
+  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
+}
+
+.statCard:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.statCard:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.statValue {
+  font-family: var(--font-heading);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.statLabel {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.statAlert {
+  background: var(--color-expired-bg);
+  border-color: var(--color-expired-text);
+}
+
+.statAlert .statValue,
+.statAlert .statLabel {
+  color: var(--color-expired-text);
+}
+
+.statHot .statValue {
+  color: var(--color-expired-text);
+}
+
+.statGood .statValue {
+  color: var(--color-active-text);
+}
+
+/* ── Filter strip — same structure as the Members tab ─────────────────── */
+
+.filterStrip {
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.filterRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.filterRow + .filterRow {
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--color-border);
+}
+
+.filterRowLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  width: 56px;
+  flex-shrink: 0;
+}
+
+.chipRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding-bottom: 2px;
+  min-width: 0;
+  scrollbar-width: thin;
+}
+
+.clearFilters {
+  background: transparent;
+  border: none;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-family: var(--font-body);
+  text-decoration: underline;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 4px;
+}
+
+.clearFilters:hover {
+  color: var(--color-error);
+}
+
+/* ── Needs Follow-up block ───────────────────────────────────────────────
+   Pinned above the list and gone entirely when empty, so a clear day
+   actually looks clear. */
+
+.followupBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.blockHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.blockTitle {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.blockCount {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-expired-text);
+  background: var(--color-expired-bg);
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+}
+
+/* ── Cards ───────────────────────────────────────────────────────────── */
+
 .cardList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .enquiryCard {
   background: var(--color-surface);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
-  padding: var(--space-5);
+  padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   border: 1px solid transparent;
+  border-left: 4px solid transparent;
   transition: border-color var(--transition-fast);
+}
+
+.enquiryCard.overdue {
+  border-left-color: var(--color-expired-text);
+}
+
+.enquiryCard.dueToday {
+  border-left-color: var(--color-warning-text);
 }
 
 .enquiryCard.converted {
@@ -32,29 +203,31 @@
   border-color: var(--color-active-text);
 }
 
+.enquiryCard.lost {
+  background: var(--color-inactive-bg);
+  opacity: 0.75;
+}
+
 .cardTop {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-}
-
-.convertLabel {
-  display: flex;
-  align-items: flex-start;
   gap: var(--space-3);
-  cursor: pointer;
 }
 
-.convertCheckbox {
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
-  flex-shrink: 0;
-  cursor: pointer;
-  accent-color: var(--color-primary);
+.identity {
+  min-width: 0;
+}
+
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .memberName {
+  font-family: var(--font-heading);
   font-weight: 700;
   font-size: 16px;
 }
@@ -62,52 +235,82 @@
 .memberPhone {
   color: var(--color-text-secondary);
   font-size: 13px;
-  margin-top: 2px;
-  margin-bottom: 4px;
-}
-
-.deleteBtn {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: var(--color-text-disabled);
-  font-size: 16px;
-  padding: 4px;
-  transition: color var(--transition-fast);
-}
-
-.deleteBtn:hover {
-  color: var(--color-error);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
 }
 
 .planRow {
   font-size: 14px;
 }
 
-.notesText {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  background: var(--color-surface-variant);
-  padding: var(--space-3);
+.planRow strong {
+  color: var(--color-primary-dark, var(--color-text-primary));
+  font-weight: 600;
+}
+
+/* The one date that matters right now. Colour carries the urgency. */
+.timeline {
+  font-size: 13px;
+  font-weight: 600;
+  align-self: flex-start;
+  padding: 3px 10px;
   border-radius: var(--radius-sm);
 }
 
-.timestamp {
-  font-size: 12px;
-  color: var(--color-text-disabled);
+.toneBad {
+  background: var(--color-expired-bg);
+  color: var(--color-expired-text);
+}
+
+.toneWarn {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.toneHold {
+  background: var(--color-onhold-bg);
+  color: var(--color-onhold-text);
+}
+
+.toneGood {
+  background: var(--color-active-bg);
+  color: var(--color-active-text);
+}
+
+.toneNeutral {
+  background: var(--color-surface-variant);
+  color: var(--color-text-secondary);
+}
+
+.toneMuted {
+  background: transparent;
+  color: var(--color-text-secondary);
+  padding-left: 0;
+}
+
+.remark {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .actions {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-1);
 }
 
-.emptyState {
-  text-align: center;
-  padding: var(--space-10) 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-4);
-  color: var(--color-text-secondary);
+@media (max-width: 768px) {
+  .filterRowLabel {
+    display: none;
+  }
+
+  .statValue {
+    font-size: 24px;
+  }
 }

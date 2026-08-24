@@ -60,3 +60,9 @@
   pointer-events: none;
   color: var(--color-text-secondary);
 }
+
+.required {
+  color: var(--color-error);
+  margin-left: 2px;
+  font-weight: 700;
+}

@@ -13,6 +13,7 @@ import { useTodayAttendance } from '@/hooks/useAttendance';
 import { markAttendance, unmarkAttendance } from '@/lib/actions';
 import { queryClient } from '@/lib/queryClient';
 import { getTodayMidnight } from '@/lib/dateUtils';
+import type { Attendance } from '@/types';
 import styles from './page.module.css';
 
 export default function Attendance() {
@@ -37,12 +38,26 @@ export default function Attendance() {
   const progressPct = filteredMembers.length > 0 ? (presentCount / filteredMembers.length) * 100 : 0;
 
   const toggleAttendance = async (memberId: string) => {
-    if (isPresent(memberId)) {
+    const wasPresent = isPresent(memberId);
+    const queryKey = ['attendance_today', todayMidnight];
+
+    // Optimistic update — tick the checkbox instantly instead of waiting on
+    // the round trip + refetch, which is what made tapping feel unresponsive.
+    queryClient.setQueryData(queryKey, (old: Attendance[] | undefined) => {
+      if (wasPresent) return (old ?? []).filter(a => a.memberId !== memberId);
+      const member = activeMembers.find(m => m.id === memberId);
+      return [
+        ...(old ?? []),
+        { id: `optimistic-${memberId}`, memberId, memberName: member?.name ?? '', date: todayMidnight, isPresent: true },
+      ];
+    });
+
+    if (wasPresent) {
       await unmarkAttendance(memberId, todayMidnight);
     } else {
       await markAttendance(memberId, todayMidnight);
     }
-    // Invalidate so the list refreshes immediately
+    // Reconcile with the server (also corrects state if the write above failed)
     queryClient.invalidateQueries({ queryKey: ['attendance_today'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard_stats'] });
   };
