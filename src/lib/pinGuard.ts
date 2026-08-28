@@ -27,6 +27,12 @@ const POLICY = {
   // Global on purpose: rotating IP addresses or browsers costs an attacker
   // nothing, so every unrecognised device shares one counter.
   unknown: { max: 5, windowMs: 24 * 60 * 60 * 1000 },
+  // The Danger Zone reset code. Whoever is typing it is already past the PIN,
+  // so this is not a door — it is a brake on the accidental tap, and on anyone
+  // idly guessing at an unlocked front-desk tablet. Tight on purpose: nobody
+  // needs six tries to type a code they were told, and a wrong one costs
+  // nothing but a wait.
+  reset: { max: 5, windowMs: 60 * 60 * 1000 },
 } as const;
 
 type Bucket = keyof typeof POLICY;

@@ -4,6 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { sql } from './db';
 import { assertAppSession, setDeviceCookie } from './session';
 import { bumpDeviceTrustVersion, fetchPinRecord } from './pinGuard';
+import { verifyResetCode } from './resetGuard';
+import { DEFAULT_BATCHES, DEFAULT_DURATIONS, DEFAULT_PLANS } from './settingsDefaults';
 import { EnquiryStatus, LeadQuality, Member, Payment } from '../types';
 
 type ActionResult = { error?: string };
@@ -745,6 +747,40 @@ export async function saveGymSettings(settings: {
         batches = excluded.batches,
         durations = excluded.durations,
         updated_at = now()
+    `;
+    return ok();
+  } catch (error) {
+    return err(error);
+  }
+}
+
+/**
+ * Danger Zone: put the plan, batch and duration lists back to factory defaults.
+ *
+ * Split out from saveGymSettings deliberately. The reset is the one settings
+ * write that destroys information the app cannot reconstruct — the lists have
+ * no history, so the previous values are simply gone — and it is guarded by a
+ * code the client never sees. Doing the overwrite here rather than in the page
+ * means the client cannot skip the check by assembling the write itself.
+ *
+ * The other fields (gym name, UPI, QR, smart entry) are untouched: "reset the
+ * dropdowns" should never quietly clear the payment details.
+ */
+export async function resetPlansAndBatches(code: string): Promise<ActionResult> {
+  const auth = requireSession();
+  if (auth) return auth;
+
+  const guard = await verifyResetCode(code);
+  if (!guard.ok) return { error: guard.error };
+
+  try {
+    await sql`
+      update public.gym_settings
+      set available_plans = ${DEFAULT_PLANS},
+          batches = ${DEFAULT_BATCHES},
+          durations = ${DEFAULT_DURATIONS},
+          updated_at = now()
+      where id = 1
     `;
     return ok();
   } catch (error) {

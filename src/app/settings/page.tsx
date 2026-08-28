@@ -6,12 +6,10 @@ import { useToast } from '@/components/ui/Toast';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { ChangePinModal } from '@/components/modals/ChangePinModal';
+import { ConfirmResetModal } from '@/components/modals/ConfirmResetModal';
 import { forgetOtherDevices, saveGymSettings } from '@/lib/actions';
+import { DEFAULT_BATCHES, DEFAULT_DURATIONS, DEFAULT_PLANS } from '@/lib/settingsDefaults';
 import styles from './page.module.css';
-
-const DEFAULT_PLANS = ['Monthly Cardio', 'Weight Training', 'CrossFit', 'Yearly Pro'];
-const DEFAULT_BATCHES = ['6-7 AM', '7-8 AM', '5-6 PM', '6-7 PM', '7-8 PM'];
-const DEFAULT_DURATIONS = ['1 Month', '3 Months', '6 Months', '1 Year'];
 
 export default function Settings() {
   const { state, dispatch } = useApp();
@@ -25,6 +23,7 @@ export default function Settings() {
   const [enableSmartEntry, setEnableSmartEntry] = useState(state.settings.enableSmartEntry);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [changePinOpen, setChangePinOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [forgettingDevices, setForgettingDevices] = useState(false);
 
   const forgetDevices = async () => {
@@ -95,18 +94,11 @@ export default function Settings() {
     }
   };
 
-  const resetToDefaults = async () => {
+  // The write itself lives in resetPlansAndBatches on the server, behind the
+  // reset code. By the time this runs the database has already been changed, so
+  // it only brings the in-page state back in line.
+  const onResetConfirmed = () => {
     dispatch({ type: 'UPDATE_SETTINGS', payload: { availablePlans: DEFAULT_PLANS, batches: DEFAULT_BATCHES, durations: DEFAULT_DURATIONS } });
-
-    await saveGymSettings({
-      gym_name: state.settings.gymName,
-      upi_id: state.settings.upiId,
-      qr_code_url: state.settings.qrCodeUrl,
-      enable_smart_entry: state.settings.enableSmartEntry,
-      available_plans: DEFAULT_PLANS,
-      batches: DEFAULT_BATCHES,
-      durations: DEFAULT_DURATIONS,
-    });
     showToast('Settings reset to defaults! ✓');
   };
 
@@ -228,14 +220,29 @@ export default function Settings() {
       {/* Danger Zone */}
       <div className={`${styles.card} ${styles.dangerCard}`}>
         <h2 className={styles.cardTitle} style={{ color: 'var(--color-error)' }}>Danger Zone</h2>
-        <p className="text-body" style={{ color: 'var(--color-text-secondary)' }}>Reset all plans, batches, and durations back to default values.</p>
-        <Button variant="danger" onClick={resetToDefaults}>Reset Plans & Batches to Default</Button>
+        <p className="text-body" style={{ color: 'var(--color-text-secondary)' }}>
+          Reset all plans, batches, and durations back to default values. Your
+          current lists are replaced and cannot be recovered, so this asks for
+          the 6-digit reset code.
+        </p>
+        <Button variant="danger" onClick={() => setResetOpen(true)}>Reset Plans & Batches to Default</Button>
       </div>
 
       {/* Version Footer */}
       <p className={styles.version}>FitnessWynk Admin v1.0.0</p>
 
       <ChangePinModal isOpen={changePinOpen} onClose={() => setChangePinOpen(false)} />
+
+      <ConfirmResetModal
+        isOpen={resetOpen}
+        onClose={() => setResetOpen(false)}
+        onReset={onResetConfirmed}
+        current={{
+          availablePlans: state.settings.availablePlans,
+          batches: state.settings.batches,
+          durations: state.settings.durations,
+        }}
+      />
     </div>
   );
 }
