@@ -24,6 +24,7 @@ import { reactivateMember } from '@/lib/actions';
 import { buildMemberWhatsApp, buildCallLink } from '@/lib/whatsapp';
 import { Payment } from '@/types';
 import styles from './MemberDetailDrawer.module.css';
+import { useSaveLock } from '@/hooks/useSaveLock';
 
 interface MemberDetailDrawerProps {
   memberId: string | null;
@@ -41,6 +42,8 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
   const [endMembershipOpen, setEndMembershipOpen] = useState(false);
+  const { busy: reactivating, run: runReactivate } = useSaveLock();
+  const { busy: deleting, run: runDelete } = useSaveLock();
 
   // Fetch member by id
   const { data: member, isLoading: memberLoading } = useQuery({
@@ -65,23 +68,24 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
 
   if (!memberId) return null;
 
-  const handleDelete = async () => {
+  const handleDelete = () => runDelete(async () => {
     if (!member) return;
     const result = await deleteMember(member.id);
     if (result.error) {
       console.error('Failed to delete member:', result.error);
+      showToast(`Failed to delete: ${result.error}`, 'error');
       return;
     }
-    
+
     logAction('Deleted Member', { memberName: member.name });
-    
+
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['members'] }),
       queryClient.invalidateQueries({ queryKey: ['members_list'] })
     ]);
     queryClient.removeQueries({ queryKey: ['member', memberId] });
     onClose();
-  };
+  });
 
   if (memberLoading) {
     return (
@@ -250,7 +254,7 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
             )}
             {/* Show Reactivate for cancelled/inactive/on_hold members */}
             {(displayStatus === 'cancelled' || displayStatus === 'inactive' || displayStatus === 'on_hold') && (
-              <Button variant="primary" icon="UserPlus" fullWidth onClick={async () => {
+              <Button variant="primary" icon="UserPlus" fullWidth disabled={reactivating} onClick={() => runReactivate(async () => {
                 const result = await reactivateMember(member.id);
                 if (result?.error) {
                   showToast(`Failed to reactivate: ${result.error}`, 'error');
@@ -263,11 +267,13 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
                   queryClient.invalidateQueries({ queryKey: ['member', member.id] }),
                   queryClient.invalidateQueries({ queryKey: ['dashboard_stats'] }),
                 ]);
+                // Awaiting the refetch here is deliberate: the button stays on
+                // screen until the status flips, so it must stay locked till then.
                 showToast(`${member.name} is active again.`);
-              }}>Reactivate Member</Button>
+              })}>{reactivating ? 'Reactivating…' : 'Reactivate Member'}</Button>
             )}
             {isOwner && (
-              <Button variant="danger" icon="Trash2" fullWidth onClick={() => setDeleteConfirmOpen(true)}>Delete Member</Button>
+              <Button variant="danger" icon="Trash2" fullWidth disabled={deleting} onClick={() => setDeleteConfirmOpen(true)}>{deleting ? 'Deleting…' : 'Delete Member'}</Button>
             )}
           </div>
 

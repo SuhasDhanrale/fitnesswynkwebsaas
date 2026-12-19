@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { format } from 'date-fns';
 import { Trash2, Wallet, Receipt } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +27,9 @@ export default function Finances() {
   const [paySearch, setPaySearch] = useState('');
   const [expenseSearch, setExpenseSearch] = useState('');
   const [deleteConfirmIds, setDeleteConfirmIds] = useState<Set<string>>(new Set());
+  // Rows whose delete is already on its way — a fast third tap on the
+  // confirm button would otherwise send the delete twice.
+  const deletingIds = useRef<Set<string>>(new Set());
 
   const { data: statsData, isLoading: statsLoading } = useFinanceStats();
   const { data: paymentsData, isLoading: paymentsLoading } = usePayments(0, 100, paySearch);
@@ -38,8 +41,11 @@ export default function Finances() {
   const scheduledExpenses = scheduledExpensesData ?? [];
 
   const handleDeleteExpense = async (id: string) => {
+    if (deletingIds.current.has(id)) return;
     if (deleteConfirmIds.has(id)) {
+      deletingIds.current.add(id);
       const result = await deleteExpense(id);
+      deletingIds.current.delete(id);
       if (result.error) {
         showToast('Failed to delete expense: ' + result.error, 'error');
       } else {
@@ -56,8 +62,11 @@ export default function Finances() {
   };
 
   const handleDeleteScheduled = async (id: string) => {
+    if (deletingIds.current.has(id)) return;
     if (deleteConfirmIds.has(id)) {
+      deletingIds.current.add(id);
       const result = await deleteScheduledExpense(id);
+      deletingIds.current.delete(id);
       if (result.error) {
         showToast('Failed to delete scheduled expense: ' + result.error, 'error');
       } else {

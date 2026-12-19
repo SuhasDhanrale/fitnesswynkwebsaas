@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { Payment } from '@/types';
 import { useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
+import { useSaveLock } from '@/hooks/useSaveLock';
 import { correctPaymentAmount } from '@/lib/actions';
 import { useAuth } from '@/context/AuthContext';
 import { queryClient } from '@/lib/queryClient';
@@ -26,7 +27,7 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
   const [isVerifying, setIsVerifying] = useState(false);
   const [newAmount, setNewAmount] = useState('');
   const [reason, setReason] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { busy: isSubmitting, run } = useSaveLock();
 
   // Reset state when modal opens/closes
   React.useEffect(() => {
@@ -78,7 +79,7 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
       return;
     }
 
-    setIsSubmitting(true);
+    await run(async () => {
     try {
       const result = await correctPaymentAmount(
         payment.id,
@@ -89,7 +90,7 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
 
       if (result.error) throw new Error(result.error);
 
-      await Promise.all([
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['finances'] }),
         queryClient.invalidateQueries({ queryKey: ['members'] }),
         queryClient.invalidateQueries({ queryKey: ['member-payments'] })
@@ -100,9 +101,8 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
     } catch (e) {
       console.error(e);
       showToast('Failed to correct payment');
-    } finally {
-      setIsSubmitting(false);
     }
+    });
   };
 
   return (
@@ -110,9 +110,11 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
       isOpen={isOpen} 
       onClose={onClose} 
       title={mode === 'VIEW' ? "Payment Details" : mode === 'PIN' ? "Owner Verification" : "Correct Amount"} 
+      busy={isSubmitting}
+      busyLabel="Saving correction…"
       footer={
         <>
-          <Button variant="ghost" onClick={() => mode === 'VIEW' ? onClose() : setMode('VIEW')}>
+          <Button variant="ghost" onClick={() => mode === 'VIEW' ? onClose() : setMode('VIEW')} disabled={isSubmitting}>
             {mode === 'VIEW' ? 'Close' : 'Cancel'}
           </Button>
           {/* Only owners may change a saved amount — the server enforces it too. */}

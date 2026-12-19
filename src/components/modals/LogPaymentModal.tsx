@@ -8,6 +8,7 @@ import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Stepper } from '@/components/ui/Stepper';
+import { useSaveLock } from '@/hooks/useSaveLock';
 import { SmartInput } from '@/components/ui/SmartInput';
 import { useApp } from '@/context/AppContext';
 import { useMembersList } from '@/hooks/useMembers';
@@ -64,7 +65,7 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { busy: isSubmitting, run } = useSaveLock();
 
   // ── Derived ───────────────────────────────────────────────────────────────
   // Determine whether member is active, expired, or has a gap
@@ -166,7 +167,7 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
     }
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
-    setIsSubmitting(true);
+    await run(async () => {
     try {
       // Compute total amount paid across all modes
       const totalPaid = payStatus === 'Not Paid Yet' ? 0
@@ -180,7 +181,6 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
       const currentMaxEntered = Math.max(planFee || 0, totalPaid || 0);
       if (currentMaxEntered > 150000) {
         showToast('❌ Amount exceeds maximum limit (₹1,50,000). Please check your entry.');
-        setIsSubmitting(false);
         return;
       }
 
@@ -220,8 +220,9 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
         return;
       }
 
-      // Invalidate caches
-      await Promise.all([
+      // Refresh caches in the background — the payment is saved, so close now
+      // rather than leave the form open (and tappable) while lists reload.
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['members'] }),
         queryClient.invalidateQueries({ queryKey: ['members_list'] }),
         queryClient.invalidateQueries({ queryKey: ['member', selectedMemberId] }),
@@ -240,14 +241,14 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
     } catch (error) {
       console.error('Submit error:', error);
       showToast('An unexpected error occurred. Please try again.');
-    } finally {
-      setIsSubmitting(false);
     }
+    });
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !showDropdown) {
       e.preventDefault();
+      if (isSubmitting) return;
       if (step < 3) goNext(); else handleConfirm();
     }
   };
@@ -263,6 +264,8 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
       titleExtra={<div style={{ width: '100px', marginLeft: 'auto', marginRight: '8px', display: 'flex', alignItems: 'center' }}><Stepper currentStep={step} totalSteps={3} /></div>}
       isDirty={isDirty}
       dirtyMessage="Payment is not saved yet. Discard and close?"
+      busy={isSubmitting}
+      busyLabel="Saving payment…"
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
           <Button variant="ghost" onClick={step === 1 ? onClose : goBack} disabled={isSubmitting}>

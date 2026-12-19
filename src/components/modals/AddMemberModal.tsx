@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Stepper } from '@/components/ui/Stepper';
+import { useSaveLock } from '@/hooks/useSaveLock';
 import { SmartInput } from '@/components/ui/SmartInput';
 import {
   MemberExtrasFields,
@@ -42,7 +43,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
   const today = format(new Date(), 'yyyy-MM-dd');
 
   const [step, setStep] = useState(1);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { busy: isSubmitting, run } = useSaveLock();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [plan, setPlan] = useState(state.settings.availablePlans[0]);
@@ -146,7 +147,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
       }
     }
 
-    setIsSubmitting(true);
+    await run(async () => {
     try {
       const result = await addMember({
         name: name.trim(),
@@ -169,7 +170,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
         showToast(`Failed to save: ${result.error}`);
       } else {
         logAction('Added Member', { memberName: name.trim(), totalReceived });
-        await Promise.all([
+        // Close as soon as the member is saved; lists refresh in the background.
+        void Promise.all([
           queryClient.invalidateQueries({ queryKey: ['members'] }),
           queryClient.invalidateQueries({ queryKey: ['members_list'] }),
           queryClient.invalidateQueries({ queryKey: ['dashboard_stats'] })
@@ -180,9 +182,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
     } catch (err) {
       console.error('Submit error:', err);
       showToast('An unexpected error occurred. Please try again.');
-    } finally {
-      setIsSubmitting(false);
     }
+    });
   };
 
   const handleClose = () => {
@@ -204,6 +205,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
       e.preventDefault();
+      if (isSubmitting) return;
       if (step < 3) handleNext();
       else handleSubmit();
     }
@@ -217,6 +219,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
       titleExtra={<div style={{ width: '100px', marginLeft: 'auto', marginRight: '8px', display: 'flex', alignItems: 'center' }}><Stepper currentStep={step} totalSteps={3} /></div>}
       isDirty={isDirty}
       dirtyMessage="You have started filling this form. Discard changes and close?"
+      busy={isSubmitting}
+      busyLabel="Adding member…"
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
           <Button variant="ghost" onClick={step === 1 ? handleClose : handleBack} disabled={isSubmitting}>

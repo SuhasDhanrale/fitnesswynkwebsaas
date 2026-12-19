@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { addScheduledExpense } from '@/lib/actions';
 import { queryClient } from '@/lib/queryClient';
 import { useToast } from '@/components/ui/Toast';
+import { useSaveLock } from '@/hooks/useSaveLock';
 
 interface AddScheduledExpenseModalProps {
   isOpen: boolean;
@@ -23,8 +24,9 @@ export const AddScheduledExpenseModal: React.FC<AddScheduledExpenseModalProps> =
   );
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { busy, run } = useSaveLock();
 
-  const handleConfirm = async () => {
+  const handleConfirm = () => run(async () => {
     const errs: Record<string, string> = {};
     if (!title.trim()) errs.title = 'Title is required.';
     if (!amount || Number(amount) <= 0) errs.amount = 'Amount is required.';
@@ -48,22 +50,24 @@ export const AddScheduledExpenseModal: React.FC<AddScheduledExpenseModalProps> =
       return;
     }
 
-    await queryClient.invalidateQueries({ queryKey: ['scheduled_expenses'] });
+    void queryClient.invalidateQueries({ queryKey: ['scheduled_expenses'] });
 
     showToast(`Scheduled expense "${title.trim()}" added! ✓`);
     setTitle(''); setAmount(''); setNotes(''); setErrors({});
     onClose();
-  };
+  });
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      busy={busy}
+      busyLabel="Adding schedule…"
       title="Add Scheduled Expense"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={handleConfirm}>Add Schedule</Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="primary" onClick={handleConfirm} disabled={busy}>Add Schedule</Button>
         </>
       }
     >

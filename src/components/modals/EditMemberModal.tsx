@@ -18,6 +18,7 @@ import { useMembersList } from '@/hooks/useMembers';
 import { updateMember } from '@/lib/actions';
 import { queryClient } from '@/lib/queryClient';
 import { useToast } from '@/components/ui/Toast';
+import { useSaveLock } from '@/hooks/useSaveLock';
 import { calcEndDate } from '@/lib/dateUtils';
 import { Member } from '@/types';
 
@@ -69,13 +70,16 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClos
     return errs;
   };
 
+  const { busy, run } = useSaveLock();
+
   const handleSaveClick = () => {
+    if (busy) return;
     const errs = validate();
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setPinModalOpen(true);
   };
 
-  const handleConfirmedSave = async () => {
+  const handleConfirmedSave = () => run(async () => {
     const result = await updateMember(member.id, {
       name: name.trim(),
       phone_number: phone.trim(),
@@ -94,7 +98,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClos
       return;
     }
 
-    await Promise.all([
+    void Promise.all([
       queryClient.invalidateQueries({ queryKey: ['members'] }),
       queryClient.invalidateQueries({ queryKey: ['members_list'] }),
       queryClient.invalidateQueries({ queryKey: ['member', member.id] })
@@ -103,7 +107,7 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClos
     showToast('Member updated successfully!');
     setPinModalOpen(false);
     onClose();
-  };
+  });
 
   return (
     <>
@@ -111,10 +115,12 @@ export const EditMemberModal: React.FC<EditMemberModalProps> = ({ isOpen, onClos
         isOpen={isOpen}
         onClose={onClose}
         title="Edit Member"
+        busy={busy}
+        busyLabel="Saving changes…"
         footer={
           <>
-            <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button variant="dark" onClick={handleSaveClick}>Save Changes</Button>
+            <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button variant="dark" onClick={handleSaveClick} disabled={busy}>Save Changes</Button>
           </>
         }
       >

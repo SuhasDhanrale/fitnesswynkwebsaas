@@ -12,6 +12,7 @@ import { fetchTasks } from '@/lib/queries';
 import { queryClient } from '@/lib/queryClient';
 import styles from './page.module.css';
 import { TaskModal } from '@/components/modals/TaskModal';
+import { useToast } from '@/components/ui/Toast';
 
 const COLUMNS: { id: Task['status']; label: string }[] = [
   { id: 'TODO', label: 'To Do' },
@@ -24,6 +25,7 @@ function invalidateTasks() {
 }
 
 export default function TasksPage() {
+  const { showToast } = useToast();
   const { data: tasks = [], isLoading, isError, error } = useQuery({
     queryKey: ['tasks'],
     queryFn: () => fetchTasks(),
@@ -86,17 +88,16 @@ export default function TasksPage() {
   };
 
   const handleSaveTask = async (taskData: Partial<Task>) => {
-    if (editingTask) {
-      await updateTask(editingTask.id, {
+    const result = editingTask
+      ? await updateTask(editingTask.id, {
         title: taskData.title,
         description: taskData.description,
         assignee: taskData.assignee,
         status: taskData.status,
         priority: taskData.priority,
         due_date: taskData.dueDate ?? null,
-      });
-    } else {
-      await createTask({
+      })
+      : await createTask({
         title: taskData.title || '',
         description: taskData.description || '',
         assignee: taskData.assignee || 'Admin',
@@ -104,6 +105,10 @@ export default function TasksPage() {
         priority: taskData.priority || 'MEDIUM',
         due_date: taskData.dueDate ?? null,
       });
+    if (result?.error) {
+      // Keep the form open so nothing typed is lost.
+      showToast('Failed to save task. Please try again.', 'error');
+      return;
     }
     invalidateTasks();
     setIsModalOpen(false);

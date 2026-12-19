@@ -5,6 +5,7 @@ import { addStaffProfile } from '@/lib/actions';
 import { fetchStaffProfiles } from '@/lib/queries';
 import { useAuth, type StaffRole } from '@/context/AuthContext';
 import styles from './ProfilePicker.module.css';
+import { useSaveLock } from '@/hooks/useSaveLock';
 
 interface StaffProfile {
   id: number;
@@ -19,6 +20,7 @@ export function ProfilePicker() {
   const { login } = useAuth();
   const [profiles, setProfiles] = useState<StaffProfile[]>([]);
   const [screen, setScreen] = useState<Screen>('profiles');
+  const { busy: addingProfile, run: runAddProfile } = useSaveLock();
   const [selectedProfile, setSelectedProfile] = useState<StaffProfile | null>(null);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
@@ -133,7 +135,11 @@ export function ProfilePicker() {
     setTimeout(() => setShake(false), 500);
   }
 
-  async function handleAddProfile() {
+  function handleAddProfile() {
+    return runAddProfile(addProfile);
+  }
+
+  async function addProfile() {
     const trimmed = newName.trim();
     if (!trimmed) return;
     const colors = ['#FFDE21', '#333333', '#4CAF50', '#7C3AED'];
@@ -246,7 +252,7 @@ export function ProfilePicker() {
 
       {screen === 'add-profile-name' && (
         <div className={styles.addNameScreen}>
-          <button className={styles.backBtn} onClick={goBack}>← Back</button>
+          <button className={styles.backBtn} onClick={goBack} disabled={addingProfile}>← Back</button>
           <h2 className={styles.heading}>New Profile</h2>
           <p className={styles.subheading}>Enter the staff member&apos;s name</p>
           <input
@@ -278,9 +284,9 @@ export function ProfilePicker() {
           <button
             className={styles.confirmBtn}
             onClick={handleAddProfile}
-            disabled={!newName.trim()}
+            disabled={!newName.trim() || addingProfile}
           >
-            Add Profile
+            {addingProfile ? 'Adding…' : 'Add Profile'}
           </button>
         </div>
       )}

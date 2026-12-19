@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
+import { useSaveLock } from '@/hooks/useSaveLock';
 import { useApp } from '@/context/AppContext';
 import { useToast } from '@/components/ui/Toast';
 import { Button } from '@/components/ui/Button';
@@ -34,7 +35,9 @@ export default function Settings() {
     showToast(res.error ?? 'All other devices will need the PIN again ✓');
   };
 
-  const saveProfile = async () => {
+  const { busy: savingProfile, run: runSaveProfile } = useSaveLock();
+
+  const saveProfile = () => runSaveProfile(async () => {
     const updated = { gymName: gymName.trim(), upiId: upiId.trim(), qrCodeUrl: qrPreview, enableSmartEntry };
     dispatch({ type: 'UPDATE_SETTINGS', payload: updated });
 
@@ -49,7 +52,7 @@ export default function Settings() {
     });
 
     showToast('Gym profile & settings saved! ✓');
-  };
+  });
 
   const addItem = async (field: 'availablePlans' | 'batches' | 'durations', value: string, setter: (v: string) => void) => {
     if (!value.trim()) return;
@@ -146,7 +149,7 @@ export default function Settings() {
           </p>
         </div>
 
-        <Button variant="primary" fullWidth onClick={saveProfile} style={{ marginTop: '16px' }}>Save Profile & Settings</Button>
+        <Button variant="primary" fullWidth onClick={saveProfile} disabled={savingProfile} style={{ marginTop: '16px' }}>{savingProfile ? 'Saving…' : 'Save Profile & Settings'}</Button>
       </div>
 
       {/* Manage Plans */}

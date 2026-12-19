@@ -8,6 +8,7 @@ import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { useToast } from '@/components/ui/Toast';
+import { useSaveLock } from '@/hooks/useSaveLock';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { logPaymentAndUpdateMember } from '@/lib/actions';
@@ -48,7 +49,7 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
   const [cashAmount, setCashAmount] = useState('');
   const [upiAmount, setUpiAmount] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { busy: isSubmitting, run } = useSaveLock();
 
   // Reset to the member's current subscription each time the modal opens.
   useEffect(() => {
@@ -65,7 +66,6 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
     setCashAmount('');
     setUpiAmount('');
     setErrors({});
-    setIsSubmitting(false);
   }, [isOpen, member.planName, member.durationLabel, member.batch, today]);
 
   // End date auto-follows start date + duration, but stays editable afterwards.
@@ -114,7 +114,7 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
           ]
           : [{ amount: totalReceived, paymentMode: payMode }];
 
-    setIsSubmitting(true);
+    await run(async () => {
     try {
       const result = await logPaymentAndUpdateMember({
         memberId: member.id,
@@ -136,7 +136,8 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
 
       logAction('Renewed Member', { memberName: member.name, amount: totalReceived, dueAmount });
 
-      await Promise.all([
+      // Saved — close now and let lists refresh in the background.
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['members'] }),
         queryClient.invalidateQueries({ queryKey: ['members_list'] }),
         queryClient.invalidateQueries({ queryKey: ['member', member.id] }),
@@ -156,9 +157,8 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
     } catch (error) {
       console.error('Renewal error:', error);
       showToast('An unexpected error occurred. Please try again.', 'error');
-    } finally {
-      setIsSubmitting(false);
     }
+    });
   };
 
   const planChanged = plan !== member.planName || duration !== member.durationLabel || batch !== member.batch;
@@ -170,6 +170,8 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
       isOpen={isOpen}
       onClose={onClose}
       title={`Renew — ${member.name}`}
+      busy={isSubmitting}
+      busyLabel="Renewing membership…"
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={isSubmitting}>Cancel</Button>

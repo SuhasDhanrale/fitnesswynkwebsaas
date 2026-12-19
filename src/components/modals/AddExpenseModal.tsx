@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { addExpense } from '@/lib/actions';
 import { queryClient } from '@/lib/queryClient';
 import { useToast } from '@/components/ui/Toast';
+import { useSaveLock } from '@/hooks/useSaveLock';
 
 interface AddExpenseModalProps {
   isOpen: boolean;
@@ -19,8 +20,9 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClos
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { busy, run } = useSaveLock();
 
-  const handleConfirm = async () => {
+  const handleConfirm = () => run(async () => {
     const errs: Record<string, string> = {};
     if (!title.trim()) errs.title = 'Title is required.';
     if (!amount || Number(amount) <= 0) errs.amount = 'Amount is required.';
@@ -37,7 +39,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClos
       return;
     }
 
-    await Promise.all([
+    void Promise.all([
       queryClient.invalidateQueries({ queryKey: ['expenses'] }),
       queryClient.invalidateQueries({ queryKey: ['finance_stats'] }),
       queryClient.invalidateQueries({ queryKey: ['finance_summary'] })
@@ -46,17 +48,19 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClos
     showToast(`Expense "${title.trim()}" added! ✓`);
     setTitle(''); setAmount(''); setNotes(''); setErrors({});
     onClose();
-  };
+  });
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      busy={busy}
+      busyLabel="Adding expense…"
       title="Add Expense"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={handleConfirm}>Add Expense</Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="primary" onClick={handleConfirm} disabled={busy}>Add Expense</Button>
         </>
       }
     >

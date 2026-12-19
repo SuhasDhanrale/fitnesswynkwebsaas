@@ -7,11 +7,12 @@ import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
 import { Task } from '@/types';
 import { format } from 'date-fns';
+import { useSaveLock } from '@/hooks/useSaveLock';
 
 interface TaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (task: Partial<Task>) => void;
+  onSave: (task: Partial<Task>) => void | Promise<void>;
   task?: Task;
 }
 
@@ -30,6 +31,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, onSave, t
   const [status, setStatus] = useState('TODO');
   const [dueDate, setDueDate] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { busy, run } = useSaveLock();
 
   useEffect(() => {
     if (isOpen) {
@@ -53,7 +55,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, onSave, t
     }
   }, [isOpen, task]);
 
-  const handleSave = () => {
+  const handleSave = () => run(async () => {
     const errs: Record<string, string> = {};
     if (!title.trim()) errs.title = 'Title is required';
     if (!assignee.trim()) errs.assignee = 'Assignee is required';
@@ -61,7 +63,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, onSave, t
 
     if (Object.keys(errs).length > 0) return;
 
-    onSave({
+    await onSave({
       title: title.trim(),
       description: description.trim(),
       assignee: assignee.trim(),
@@ -69,7 +71,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, onSave, t
       status: status as Task['status'],
       dueDate: dueDate ? new Date(dueDate).getTime() : null,
     });
-  };
+  });
 
   const isDirty = title.trim().length > 0 && (!task || title !== task.title);
 
@@ -80,10 +82,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose, onSave, t
       title={task ? 'Edit Task' : 'New Task'}
       isDirty={isDirty}
       dirtyMessage="You have unsaved changes. Discard and close?"
+      busy={busy}
+      busyLabel="Saving task…"
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', width: '100%' }}>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={handleSave}>Save Task</Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="primary" onClick={handleSave} disabled={busy}>Save Task</Button>
         </div>
       }
     >

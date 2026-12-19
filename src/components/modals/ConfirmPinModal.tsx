@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -23,8 +23,13 @@ export const ConfirmPinModal: React.FC<ConfirmPinModalProps> = ({
   const [error, setError] = useState('');
 
   const [isLoading, setIsLoading] = useState(false);
+  // Two quick Enters can both start before isLoading re-renders; the ref
+  // flips at once, so the action behind the PIN only ever runs once.
+  const checkingRef = useRef(false);
 
   const handleConfirm = async () => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
     setIsLoading(true);
     setError('');
     
@@ -47,6 +52,7 @@ export const ConfirmPinModal: React.FC<ConfirmPinModalProps> = ({
     } catch {
       setError('Error verifying PIN.');
     } finally {
+      checkingRef.current = false;
       setIsLoading(false);
     }
   };

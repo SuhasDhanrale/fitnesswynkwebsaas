@@ -6,6 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
+import { useSaveLock } from '@/hooks/useSaveLock';
 import { useAuth } from '@/context/AuthContext';
 import { endMembership } from '@/lib/actions';
 import { Member } from '@/types';
@@ -36,7 +37,7 @@ export const EndMembershipModal: React.FC<EndMembershipModalProps> = ({ isOpen, 
   const [hasReminder, setHasReminder] = useState(false);
   const [reminderDate, setReminderDate] = useState('');
   const [reminderNote, setReminderNote] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const { busy: submitting, run } = useSaveLock();
 
   useEffect(() => {
     if (isOpen) {
@@ -47,17 +48,14 @@ export const EndMembershipModal: React.FC<EndMembershipModalProps> = ({ isOpen, 
       const defaultDate = format(addMonths(new Date(), 1), 'yyyy-MM-dd');
       setReminderDate(defaultDate);
       setReminderNote('');
-      setSubmitting(false);
     }
   }, [isOpen]);
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => run(async () => {
     if (!note.trim()) {
       setNoteError('Please provide a reason for ending the membership.');
       return;
     }
-
-    setSubmitting(true);
 
     const result = await endMembership({
       memberId: member.id,
@@ -69,14 +67,13 @@ export const EndMembershipModal: React.FC<EndMembershipModalProps> = ({ isOpen, 
 
     if (result?.error) {
       showToast(`Failed: ${result.error}`, 'error');
-      setSubmitting(false);
       return;
     }
 
     const statusLabel = statusOptions.find(s => s.value === selectedStatus)?.label ?? selectedStatus;
     logAction('Ended Membership', { memberName: member.name, status: statusLabel });
 
-    await Promise.all([
+    void Promise.all([
       queryClient.invalidateQueries({ queryKey: ['members'] }),
       queryClient.invalidateQueries({ queryKey: ['members_list'] }),
       queryClient.invalidateQueries({ queryKey: ['member', member.id] }),
@@ -85,16 +82,18 @@ export const EndMembershipModal: React.FC<EndMembershipModalProps> = ({ isOpen, 
 
     showToast(`${member.name}'s membership has been ended.`);
     onClose();
-  };
+  });
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={`End Membership — ${member.name}`}
+      busy={submitting}
+      busyLabel="Ending membership…"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose} disabled={submitting}>Cancel</Button>
           <Button
             variant="danger"
             onClick={handleSubmit}
