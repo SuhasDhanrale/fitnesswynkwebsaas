@@ -37,6 +37,10 @@ export const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClos
 
   const [step, setStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // State alone can't stop a double tap: two clicks (or a click and Enter) can
+  // both run before React re-renders with isSubmitting = true. The ref flips
+  // synchronously, so the second call sees it and bails.
+  const submittingRef = useRef(false);
 
   // Step 1 — who
   const [name, setName] = useState('');
@@ -60,6 +64,8 @@ export const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClos
   const isReferral = source === 'Referral';
 
   const reset = React.useCallback(() => {
+    submittingRef.current = false;
+    setIsSubmitting(false);
     setStep(1);
     setName(''); setPhone(''); setSource(SOURCE_PLACEHOLDER); setReferredBy('');
     setPlanOfInterest(state.settings.availablePlans[0] || '');
@@ -101,8 +107,10 @@ export const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClos
   const handleBack = () => setStep(s => Math.max(s - 1, 1));
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
     if (!validateStep1()) { setStep(1); return; }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
 
     // An exact name match links the referral to that member; anything else is
@@ -125,22 +133,26 @@ export const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClos
       notes: remarks.trim(),
     });
 
-    setIsSubmitting(false);
-
     if (result.error) {
-      showToast('Failed to save enquiry. Please try again.');
+      submittingRef.current = false;
+      setIsSubmitting(false);
+      showToast('Failed to save enquiry. Please try again.', 'error');
       return;
     }
 
-    await queryClient.invalidateQueries({ queryKey: ['enquiries'] });
+    // The enquiry is saved — close straight away. Waiting on the list refetch
+    // here used to leave the form open and re-enabled on a slow connection,
+    // which is exactly when a second tap added a duplicate. The list refreshes
+    // behind the toast instead. The lock is released by reset() on next open.
+    void queryClient.invalidateQueries({ queryKey: ['enquiries'] });
     showToast(`Enquiry for ${name.trim()} added! ✓`);
-    reset();
     onClose();
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) {
       e.preventDefault();
+      if (isSubmitting) return;
       if (step < TOTAL_STEPS) handleNext();
       else handleSubmit();
     }
@@ -160,6 +172,8 @@ export const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClos
       }
       isDirty={isDirty}
       dirtyMessage="You have started adding this enquiry. Discard and close?"
+      busy={isSubmitting}
+      busyLabel="Adding enquiry…"
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
           <Button variant="ghost" onClick={step === 1 ? onClose : handleBack} disabled={isSubmitting}>

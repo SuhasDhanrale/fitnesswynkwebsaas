@@ -10,10 +10,10 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AddEnquiryModal } from '@/components/modals/AddEnquiryModal';
 import { EnquiryUpdateModal } from '@/components/modals/EnquiryUpdateModal';
+import { MarkLostModal } from '@/components/modals/MarkLostModal';
+import { MarkConvertedModal } from '@/components/modals/MarkConvertedModal';
 import { StatusPill, QualityDot } from '@/components/enquiries/EnquiryPills';
 import { buildEnquiryWhatsApp, buildCallLink } from '@/lib/whatsapp';
-import { markEnquiryConverted } from '@/lib/actions';
-import { queryClient } from '@/lib/queryClient';
 import {
   isOverdue,
   isDueToday,
@@ -29,8 +29,11 @@ import styles from './page.module.css';
  * The six summary tiles ARE the filter — there is no separate chip row. They
  * covered the same six cases the chips did, so keeping both meant two competing
  * filter systems on one screen. Tapping a selected tile returns to All.
+ *
+ * "New" is not its own tile: Total carries a "· N new" badge instead, which
+ * freed the slot for Lost as the last tile.
  */
-type Filter = 'all' | 'new' | 'due' | 'trials' | 'hot' | 'converted' | 'lost';
+type Filter = 'all' | 'due' | 'trials' | 'hot' | 'converted' | 'lost';
 
 const isOpenLead = (e: Enquiry) => e.status !== 'converted' && e.status !== 'lost';
 
@@ -98,6 +101,8 @@ export default function Enquiries() {
 
   const [addOpen, setAddOpen] = useState(false);
   const [updating, setUpdating] = useState<Enquiry | null>(null);
+  const [losing, setLosing] = useState<Enquiry | null>(null);
+  const [converting, setConverting] = useState<Enquiry | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
 
   // Add Enquiry lives in the TopBar on desktop, freeing a full page row.
@@ -128,7 +133,6 @@ export default function Enquiries() {
     const pinned = new Set(showPinned ? needsFollowup.map(e => e.id) : []);
 
     switch (filter) {
-      case 'new':       return enquiries.filter(e => e.status === 'new');
       case 'due':       return needsFollowup;
       case 'trials':    return enquiries.filter(isUpcomingTrial);
       case 'hot':       return enquiries.filter(e => isOpenLead(e) && e.leadQuality === 'hot');
@@ -153,11 +157,6 @@ export default function Enquiries() {
 
   /** Tapping the selected tile clears back to All, like the Members stat tiles. */
   const toggle = (f: Filter) => setFilter(current => (current === f ? 'all' : f));
-
-  const handleConvert = async (id: string) => {
-    await markEnquiryConverted(id);
-    queryClient.invalidateQueries({ queryKey: ['enquiries'] });
-  };
 
   const addButton = (
     <Button variant="primary" icon="UserPlus" onClick={() => setAddOpen(true)}>Add Enquiry</Button>
@@ -216,13 +215,21 @@ export default function Enquiries() {
             </>
           )}
 
-          {/* One step from joining — offer the close right on the card. */}
-          {enquiry.status === 'trial_attended' && (
-            <Button variant="primary" onClick={() => handleConvert(enquiry.id)}>Mark Converted</Button>
-          )}
-
           <Button variant="ghost" onClick={() => setUpdating(enquiry)}>Update</Button>
         </div>
+
+        {/* Closing the lead — added on top of the buttons above, nothing removed.
+            Nothing here deletes: Lost keeps the enquiry and its reason. */}
+        {isOpenLead(enquiry) && (
+          <div className={styles.closeRow}>
+            <Button variant="primary" icon="Check" onClick={() => setConverting(enquiry)}>
+              Mark Converted
+            </Button>
+            <Button variant="ghost" icon="X" onClick={() => setLosing(enquiry)}>
+              Mark Lost
+            </Button>
+          </div>
+        )}
       </div>
     );
   };
@@ -231,14 +238,18 @@ export default function Enquiries() {
     key: Filter,
     value: number,
     label: string,
-    extra = ''
+    extra = '',
+    badge?: string
   ) => (
     <button
       type="button"
       className={`${styles.statCard} ${extra} ${filter === key ? styles.statCardOn : ''}`}
       onClick={() => toggle(key)}
     >
-      <span className={styles.statValue}>{value}</span>
+      <span className={styles.statTop}>
+        <span className={styles.statValue}>{value}</span>
+        {badge && <span className={styles.statBadge}>{badge}</span>}
+      </span>
       <span className={styles.statLabel}>{label}</span>
     </button>
   );
@@ -253,12 +264,12 @@ export default function Enquiries() {
 
         {/* ── Summary tiles double as the filter ──────────────────────────── */}
         <div className={styles.statGrid}>
-          {tile('all', stats.total, 'Total')}
-          {tile('new', stats.newLeads, 'New')}
+          {tile('all', stats.total, 'Total', '', stats.newLeads > 0 ? `${stats.newLeads} new` : undefined)}
           {tile('due', stats.followupDue, 'Follow-up Due', stats.followupDue > 0 ? styles.statAlert : '')}
           {tile('trials', stats.trials, 'Trials')}
           {tile('hot', stats.hot, 'Hot Leads', stats.hot > 0 ? styles.statHot : '')}
           {tile('converted', stats.converted, 'Converted', styles.statGood)}
+          {tile('lost', stats.lost, 'Lost', styles.statLost)}
         </div>
 
         {filter !== 'all' && (
@@ -337,6 +348,8 @@ export default function Enquiries() {
 
       <AddEnquiryModal isOpen={addOpen} onClose={() => setAddOpen(false)} />
       <EnquiryUpdateModal enquiry={updating} onClose={() => setUpdating(null)} />
+      <MarkLostModal enquiry={losing} onClose={() => setLosing(null)} />
+      <MarkConvertedModal enquiry={converting} onClose={() => setConverting(null)} />
     </>
   );
 }

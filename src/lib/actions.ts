@@ -347,34 +347,40 @@ export async function addEnquiry(data: {
   const status: EnquiryStatus = data.next_followup_date ? 'followup' : 'new';
 
   try {
-    const statements = [
-      sql`
-        insert into public.enquiries (
-          id, name, phone_number, location, source,
-          referred_by_member_id, referred_by_name,
-          plan_of_interest, notes, is_converted, timestamp,
-          status, lead_quality, enquiry_date, next_followup_date, trial_booked
-        ) values (
-          ${id}::uuid, ${data.name}, ${data.phone_number}, ${data.location}, ${data.source},
-          ${data.referred_by_member_id}::uuid, ${data.referred_by_name},
-          ${data.plan_of_interest}, ${data.notes}, false, ${now},
-          ${status}, ${data.lead_quality}, ${data.enquiry_date}, ${data.next_followup_date}, false
-        )
-      `,
-    ];
-
-    if (remark) {
-      statements.push(sql`
-        insert into public.enquiry_remarks (enquiry_id, note, created_at)
-        values (${id}::uuid, ${remark}, ${now})
-      `);
-    }
-
-    await Promise.all(statements);
-    return ok();
+    await sql`
+      insert into public.enquiries (
+        id, name, phone_number, location, source,
+        referred_by_member_id, referred_by_name,
+        plan_of_interest, notes, is_converted, timestamp,
+        status, lead_quality, enquiry_date, next_followup_date, trial_booked
+      ) values (
+        ${id}::uuid, ${data.name}, ${data.phone_number}, ${data.location}, ${data.source},
+        ${data.referred_by_member_id}::uuid, ${data.referred_by_name},
+        ${data.plan_of_interest}, ${data.notes}, false, ${now},
+        ${status}, ${data.lead_quality}, ${data.enquiry_date}, ${data.next_followup_date}, false
+      )
+    `;
   } catch (error) {
     return err(error);
   }
+
+  // Strictly after the enquiry: enquiry_remarks has a foreign key to it. These
+  // two used to be sent together, and on a slow network the remark could land
+  // first, be rejected, and report "Failed" for a lead that WAS saved — so the
+  // retry added it a second time. Once the enquiry exists, a remark failure is
+  // not worth failing the save over (the text also lives in enquiries.notes).
+  if (remark) {
+    try {
+      await sql`
+        insert into public.enquiry_remarks (enquiry_id, note, created_at)
+        values (${id}::uuid, ${remark}, ${now})
+      `;
+    } catch (error) {
+      console.error('addEnquiry: enquiry saved but its first remark was not', error);
+    }
+  }
+
+  return ok();
 }
 
 /**

@@ -39,6 +39,24 @@
   outline-offset: 2px;
 }
 
+/* Value plus the optional "N new" badge on Total, sharing one baseline. */
+.statTop {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.statBadge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-onhold-text);
+  background: var(--color-primary-light);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
 .statValue {
   font-family: var(--font-heading);
   font-size: 28px;
@@ -71,6 +89,11 @@
 
 .statGood .statValue {
   color: var(--color-active-text);
+}
+
+/* Lost is a record, not a task — grey so it never competes with the red tile. */
+.statLost .statValue {
+  color: var(--color-text-secondary);
 }
 
 /* ── Needs Follow-up block ───────────────────────────────────────────────
@@ -227,6 +250,21 @@
   gap: var(--space-2);
   flex-wrap: wrap;
   margin-top: var(--space-1);
+}
+
+/* Second row: closing the lead. Split off from Call / WhatsApp / Update by a
+   hairline so contacting someone and closing them never read as one group. */
+.closeRow {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--color-border);
+}
+
+.closeRow > button {
+  flex: 1;
+  min-width: 0;
 }
 
 @media (max-width: 768px) {

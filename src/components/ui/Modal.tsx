@@ -15,21 +15,34 @@ interface ModalProps {
   isDirty?: boolean;
   /** Custom message for dirty-close confirm dialog */
   dirtyMessage?: string;
+  /**
+   * A save is in flight. Covers the modal with a spinner and `busyLabel` so the
+   * person can see something is happening, and blocks every way of closing it —
+   * on a slow connection, closing mid-save looks like it failed and gets retried.
+   */
+  busy?: boolean;
+  busyLabel?: string;
+  /** Short confirm-style dialog: drops the tall minimum height. */
+  compact?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
   isOpen, onClose, title, titleExtra, children, footer,
   isDirty = false,
   dirtyMessage = 'You have unsaved changes. Discard and close?',
+  busy = false,
+  busyLabel = 'Saving…',
+  compact = false,
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
 
   const requestClose = useCallback(() => {
+    if (busy) return;
     if (isDirty) {
       if (!window.confirm(dirtyMessage)) return; // user hit Cancel → stay open
     }
     onClose();
-  }, [isDirty, dirtyMessage, onClose]);
+  }, [busy, isDirty, dirtyMessage, onClose]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -80,7 +93,7 @@ export const Modal: React.FC<ModalProps> = ({
       onClick={requestClose}
     >
       <div
-        className={styles.modal}
+        className={`${styles.modal} ${compact ? styles.compact : ''}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -99,6 +112,13 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
         <div className={styles.body}>{children}</div>
         {footer && <div className={styles.footer}>{footer}</div>}
+
+        {busy && (
+          <div className={styles.busyOverlay} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
+            <span className={styles.busyLabel}>{busyLabel}</span>
+          </div>
+        )}
       </div>
     </div>
   );

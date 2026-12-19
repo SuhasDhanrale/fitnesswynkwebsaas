@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
@@ -65,9 +65,13 @@ export const EnquiryUpdateModal: React.FC<EnquiryUpdateModalProps> = ({ enquiry,
   const [lostReason, setLostReason] = useState<string>(LOST_REASONS[0]);
   const [lostNote, setLostNote] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  // Synchronous lock — state can't stop two taps landing before a re-render.
+  const savingRef = useRef(false);
 
   useEffect(() => {
     if (!enquiry) return;
+    savingRef.current = false;
+    setIsSaving(false);
     setStatus(enquiry.status);
     setLeadQuality(enquiry.leadQuality ?? 'warm');
     setPlanOfInterest(enquiry.planOfInterest || state.settings.availablePlans[0] || '');
@@ -86,9 +90,12 @@ export const EnquiryUpdateModal: React.FC<EnquiryUpdateModalProps> = ({ enquiry,
 
   if (!enquiry) return null;
 
-  const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['enquiries'] });
-    await queryClient.invalidateQueries({ queryKey: ['enquiry_remarks', enquiry.id] });
+  // Not awaited: once the save is confirmed the modal closes, and the list
+  // catches up behind the toast. Awaiting kept the buttons live on a slow
+  // connection, and a second tap re-sent the same remark.
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['enquiries'] });
+    void queryClient.invalidateQueries({ queryKey: ['enquiry_remarks', enquiry.id] });
   };
 
   // Trial Attended only makes sense once the trial date has actually passed.
@@ -96,6 +103,8 @@ export const EnquiryUpdateModal: React.FC<EnquiryUpdateModalProps> = ({ enquiry,
   const trialHasPassed = trialDateMs !== null && trialDateMs <= Date.now();
 
   const handleSave = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setIsSaving(true);
 
     const result = await updateEnquiry(enquiry.id, enquiry.status, {
@@ -115,14 +124,14 @@ export const EnquiryUpdateModal: React.FC<EnquiryUpdateModalProps> = ({ enquiry,
       await addEnquiryRemark(enquiry.id, newRemark.trim());
     }
 
-    setIsSaving(false);
-
     if (result.error) {
-      showToast('Could not save. Please try again.');
+      savingRef.current = false;
+      setIsSaving(false);
+      showToast('Could not save. Please try again.', 'error');
       return;
     }
 
-    await refresh();
+    refresh();
     showToast(`${enquiry.name} updated ✓`);
     onClose();
   };
@@ -131,15 +140,18 @@ export const EnquiryUpdateModal: React.FC<EnquiryUpdateModalProps> = ({ enquiry,
     fn: () => Promise<{ error?: string }>,
     successMessage: string
   ) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setIsSaving(true);
     const result = await fn();
-    setIsSaving(false);
 
     if (result.error) {
-      showToast('Could not save. Please try again.');
+      savingRef.current = false;
+      setIsSaving(false);
+      showToast('Could not save. Please try again.', 'error');
       return;
     }
-    await refresh();
+    refresh();
     showToast(successMessage);
     onClose();
   };
@@ -151,6 +163,8 @@ export const EnquiryUpdateModal: React.FC<EnquiryUpdateModalProps> = ({ enquiry,
       isOpen={!!enquiry}
       onClose={onClose}
       title={enquiry.name}
+      busy={isSaving}
+      busyLabel="Saving…"
       titleExtra={
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <StatusPill status={enquiry.status} />
