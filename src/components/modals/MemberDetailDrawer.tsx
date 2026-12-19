@@ -198,13 +198,17 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
                 : memberPayments.length === 0
                   ? <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--color-text-secondary)' }}>No payments found.</div>
                   : memberPayments.map(payment => (
-                    <div key={payment.id} className={styles.historyRow} style={{ cursor: 'pointer' }} onClick={() => setSelectedPayment(payment)}>
+                    // A removed double entry stays listed, crossed out, so the history is complete.
+                    <div key={payment.id} className={styles.historyRow} style={{ cursor: 'pointer', opacity: payment.cancelledAt ? 0.55 : 1 }} onClick={() => setSelectedPayment(payment)}>
                       <div>
                         <div className={styles.historyMain}>{payment.memberName}</div>
-                        <div className={styles.historySub}>{format(payment.timestamp, 'dd MMM yyyy hh:mm a')}</div>
+                        <div className={styles.historySub}>
+                          {format(payment.timestamp, 'dd MMM yyyy hh:mm a')}
+                          {payment.cancelledAt ? ' · Removed (double entry)' : ''}
+                        </div>
                       </div>
                       <div>
-                        <div className={styles.historyAmount}>₹{payment.amount}</div>
+                        <div className={styles.historyAmount} style={{ textDecoration: payment.cancelledAt ? 'line-through' : 'none' }}>₹{payment.amount}</div>
                         <div className={styles.historyMode}>{payment.paymentMode}</div>
                       </div>
                     </div>

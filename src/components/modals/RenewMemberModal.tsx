@@ -12,6 +12,7 @@ import { useSaveLock } from '@/hooks/useSaveLock';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { logPaymentAndUpdateMember } from '@/lib/actions';
+import { RepeatPaymentPrompt } from './RepeatPaymentPrompt';
 import { calcEndDate } from '@/lib/dateUtils';
 import { getMaxExpectedPrice } from '@/lib/pricingUtils';
 import { Member } from '@/types';
@@ -50,6 +51,8 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
   const [upiAmount, setUpiAmount] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { busy: isSubmitting, run } = useSaveLock();
+  // Set when the server found the same amount from this member in the last 3 days.
+  const [repeat, setRepeat] = useState<{ amount: number; timestamp: number } | null>(null);
 
   // Reset to the member's current subscription each time the modal opens.
   useEffect(() => {
@@ -66,6 +69,7 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
     setCashAmount('');
     setUpiAmount('');
     setErrors({});
+    setRepeat(null);
   }, [isOpen, member.planName, member.durationLabel, member.batch, today]);
 
   // End date auto-follows start date + duration, but stays editable afterwards.
@@ -82,7 +86,7 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
   const planFee = payStatus === 'Fully Paid' ? totalReceived : (Number(totalFee) || 0);
   const dueAmount = payStatus === 'Fully Paid' ? 0 : Math.max(planFee - totalReceived, 0);
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (confirmRepeat = false) => {
     const errs: Record<string, string> = {};
 
     if (!endDate || new Date(endDate).getTime() <= new Date(startDate).getTime()) {
@@ -127,7 +131,13 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
         dueAmount,
         notes: 'Renewal payment',
         payments,
+        confirmRepeat,
       });
+
+      if (result?.possibleRepeat) {
+        setRepeat(result.possibleRepeat);
+        return;
+      }
 
       if (result?.error) {
         showToast(`Failed to renew: ${result.error}`, 'error');
@@ -166,6 +176,7 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
   const maxEntered = Math.max(planFee, totalReceived);
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
@@ -175,7 +186,7 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={isSubmitting}>Cancel</Button>
-          <Button variant="primary" onClick={handleConfirm} disabled={isSubmitting}>
+          <Button variant="primary" onClick={() => handleConfirm()} disabled={isSubmitting}>
             {isSubmitting ? 'Renewing...' : 'Confirm Renewal'}
           </Button>
         </>
@@ -309,5 +320,12 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
         </div>
       </div>
     </Modal>
+    <RepeatPaymentPrompt
+      repeat={repeat}
+      memberName={member.name}
+      onCancel={() => setRepeat(null)}
+      onConfirm={() => { setRepeat(null); void handleConfirm(true); }}
+    />
+    </>
   );
 };

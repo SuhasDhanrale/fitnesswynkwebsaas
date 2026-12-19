@@ -117,6 +117,10 @@ function mapPayment(p: Row): Payment {
     notes: (p.notes as string) || '',
     timestamp: Number(p.timestamp),
     isEdited: (p.is_edited as boolean) ?? false,
+    cancelledAt: p.cancelled_at == null ? null : Number(p.cancelled_at),
+    cancelledBy: (p.cancelled_by as string) || '',
+    cancelReason: (p.cancel_reason as string) || '',
+    duplicateCheckedAt: p.duplicate_checked_at == null ? null : Number(p.duplicate_checked_at),
   };
 }
 
@@ -321,8 +325,12 @@ export async function fetchPayments(
 ): Promise<{ data: Payment[]; count: number }> {
   requireOwner();
 
+  // Cancelled payments (double entries) are left out: this feeds the
+  // dashboard's recent list. The Finances page shows them via financeQueries.
   const params: unknown[] = [];
-  const where = search ? 'where member_name ilike $1' : '';
+  const where = search
+    ? 'where cancelled_at is null and member_name ilike $1'
+    : 'where cancelled_at is null';
   if (search) params.push(`%${search}%`);
 
   const countRows = await sql.query(
@@ -642,6 +650,7 @@ export async function fetchMemberActivityStats(sinceMs: number, untilMs?: number
     select count(*)::int as count, coalesce(sum(amount), 0)::int as total
     from public.payments
     where timestamp >= ${sinceMs} and timestamp <= ${endMs}
+      and cancelled_at is null
   ` as Row[];
 
   return {

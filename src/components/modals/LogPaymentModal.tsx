@@ -14,6 +14,7 @@ import { useApp } from '@/context/AppContext';
 import { useMembersList } from '@/hooks/useMembers';
 import { useToast } from '@/components/ui/Toast';
 import { logPaymentAndUpdateMember } from '@/lib/actions';
+import { RepeatPaymentPrompt } from './RepeatPaymentPrompt';
 import { fetchMemberRenewalDetails } from '@/lib/queries';
 import { queryClient } from '@/lib/queryClient';
 import { calcEndDate } from '@/lib/dateUtils';
@@ -66,6 +67,8 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
   const [errors, setErrors] = useState<Record<string, string>>({});
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { busy: isSubmitting, run } = useSaveLock();
+  // Set when the server found the same amount from this member in the last 3 days.
+  const [repeat, setRepeat] = useState<{ amount: number; timestamp: number } | null>(null);
 
   // ── Derived ───────────────────────────────────────────────────────────────
   // Determine whether member is active, expired, or has a gap
@@ -104,6 +107,7 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
       setCashAmount(''); setUpiAmount('');
       setPayMode('Cash'); setNotes('');
       setErrors({});
+      setRepeat(null);
       setShowDropdown(false);
       setTimeout(() => searchInputRef.current?.focus(), 100);
     }
@@ -150,7 +154,7 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
   };
 
   // ── Submit ────────────────────────────────────────────────────────────────
-  const handleConfirm = async () => {
+  const handleConfirm = async (confirmRepeat = false) => {
     const errs: Record<string, string> = {};
     if (!selectedMemberId) { errs.member = 'Please select a valid member.'; }
 
@@ -213,7 +217,13 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
         dueAmount,
         notes: notes.trim(),
         payments,
+        confirmRepeat,
       });
+
+      if (result.possibleRepeat) {
+        setRepeat(result.possibleRepeat);
+        return;
+      }
 
       if (result.error) {
         showToast('Failed to save payment. Please try again.');
@@ -257,6 +267,7 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
@@ -273,7 +284,7 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
           </Button>
           {step < 3
             ? <Button variant="primary" onClick={goNext} disabled={isSubmitting}>Next</Button>
-            : <Button variant="primary" onClick={handleConfirm} disabled={isSubmitting}>{isSubmitting ? 'Saving...' : 'Log Payment'}</Button>
+            : <Button variant="primary" onClick={() => handleConfirm()} disabled={isSubmitting}>{isSubmitting ? 'Saving...' : 'Log Payment'}</Button>
           }
         </div>
       }
@@ -568,5 +579,12 @@ export const LogPaymentModal: React.FC<LogPaymentModalProps> = ({ isOpen, onClos
         )}
       </div>
     </Modal>
+    <RepeatPaymentPrompt
+      repeat={repeat}
+      memberName={membersList.find(m => m.id === selectedMemberId)?.name ?? 'this member'}
+      onCancel={() => setRepeat(null)}
+      onConfirm={() => { setRepeat(null); void handleConfirm(true); }}
+    />
+    </>
   );
 };

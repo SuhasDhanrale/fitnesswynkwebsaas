@@ -221,6 +221,9 @@ export async function processPaymentAndRenewal(
   }
 }
 
+/** How far back logPaymentAndUpdateMember looks for a possible repeat. */
+const REPEAT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
 export async function logPaymentAndUpdateMember(data: {
   memberId: string;
   memberName: string;
@@ -232,7 +235,9 @@ export async function logPaymentAndUpdateMember(data: {
   dueAmount: number;
   notes: string;
   payments: { amount: number; paymentMode: 'Cash' | 'UPI' }[];
-}): Promise<ActionResult> {
+  /** Set after the person saw the "already logged" warning and chose to go on. */
+  confirmRepeat?: boolean;
+}): Promise<ActionResult & { possibleRepeat?: { amount: number; timestamp: number } }> {
   const auth = requireSession();
   if (auth) return auth;
 
@@ -240,6 +245,32 @@ export async function logPaymentAndUpdateMember(data: {
   const payable = data.payments.filter((payment) => payment.amount > 0);
 
   try {
+    // Double entries happen when a payment is logged again by someone who did
+    // not see the first one. Before saving, look for the same amount from the
+    // same member in the last 3 days and ask first. Nothing is saved until the
+    // person confirms, and the check is skipped once they have.
+    if (!data.confirmRepeat && payable.length > 0) {
+      const amounts = payable.map((payment) => payment.amount);
+      const recent = await sql`
+        select amount, timestamp
+          from public.payments
+         where member_id = ${data.memberId}::uuid
+           and amount = any(${amounts}::numeric[])
+           and cancelled_at is null
+           and timestamp >= ${timestamp - REPEAT_WINDOW_MS}
+         order by timestamp desc
+         limit 1
+      `;
+      if (recent.length > 0) {
+        return {
+          possibleRepeat: {
+            amount: Number(recent[0].amount),
+            timestamp: Number(recent[0].timestamp),
+          },
+        };
+      }
+    }
+
     await sql.transaction([
       ...payable.map((payment) => sql`
         insert into public.payments (

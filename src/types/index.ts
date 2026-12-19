@@ -78,6 +78,17 @@ export interface Payment {
   notes: string;
   timestamp: number;     // epoch ms
   isEdited?: boolean;
+  /** Epoch ms an owner cancelled it (e.g. a double entry). Cancelled payments
+   *  stay visible, crossed out, and never count in any total. */
+  cancelledAt?: number | null;
+  cancelledBy?: string;
+  cancelReason?: string;
+  /** Set when an owner said "not a double"; such payments are never flagged. */
+  duplicateCheckedAt?: number | null;
+  /** Only on Finances lists. 'likely': another payment has the same member,
+   *  amount and plan start date. 'check': same member and amount, logged
+   *  minutes apart, different start date. */
+  doubleFlag?: 'likely' | 'check' | null;
 }
 
 // Attendance (from Attendance.kt)

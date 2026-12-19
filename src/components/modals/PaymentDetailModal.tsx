@@ -17,9 +17,13 @@ interface PaymentDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   payment: Payment | null;
+  /** Shows a "View member" button that opens this member's profile. */
+  onOpenMember?: (memberId: string) => void;
+  /** Shows a "Review" button when the payment is flagged as a possible double entry. */
+  onReviewDouble?: (paymentId: string) => void;
 }
 
-export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, onClose, payment }) => {
+export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, onClose, payment, onOpenMember, onReviewDouble }) => {
   const { showToast } = useToast();
   const { isOwner } = useAuth();
   const [mode, setMode] = useState<'VIEW' | 'PIN' | 'EDIT'>('VIEW');
@@ -91,7 +95,10 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
       if (result.error) throw new Error(result.error);
 
       void Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['finances'] }),
+        queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        queryClient.invalidateQueries({ queryKey: ['finance_stats'] }),
+        queryClient.invalidateQueries({ queryKey: ['finance_summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard_stats'] }),
         queryClient.invalidateQueries({ queryKey: ['members'] }),
         queryClient.invalidateQueries({ queryKey: ['member-payments'] })
       ]);
@@ -117,8 +124,15 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
           <Button variant="ghost" onClick={() => mode === 'VIEW' ? onClose() : setMode('VIEW')} disabled={isSubmitting}>
             {mode === 'VIEW' ? 'Close' : 'Cancel'}
           </Button>
-          {/* Only owners may change a saved amount — the server enforces it too. */}
-          {mode === 'VIEW' && isOwner && (
+          {mode === 'VIEW' && onOpenMember && payment.memberId && (
+            <Button variant="ghost" onClick={() => { onClose(); onOpenMember(payment.memberId); }}>View member</Button>
+          )}
+          {mode === 'VIEW' && onReviewDouble && payment.doubleFlag && !payment.cancelledAt && (
+            <Button variant="dark" onClick={() => { onClose(); onReviewDouble(payment.id); }}>Review double entry</Button>
+          )}
+          {/* Only owners may change a saved amount — the server enforces it too.
+              A removed payment no longer counts, so there is nothing to correct. */}
+          {mode === 'VIEW' && isOwner && !payment.cancelledAt && (
             <Button variant="danger" onClick={() => setMode('PIN')}>Correct Amount</Button>
           )}
           {mode === 'PIN' && (
@@ -136,13 +150,22 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
     >
       {mode === 'VIEW' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
+          {payment.cancelledAt && (
+            <div style={{ padding: '12px', marginBottom: '8px', borderRadius: 'var(--radius-md)', background: 'var(--color-expired-bg)', color: 'var(--color-expired-text)', fontSize: '14px', lineHeight: 1.5 }}>
+              <strong>Removed — not counted in any total.</strong><br />
+              {payment.cancelReason || 'Cancelled'}
+              {payment.cancelledBy && ` · by ${payment.cancelledBy}`}
+              {` · ${format(payment.cancelledAt, 'dd MMM yyyy, hh:mm a')}`}
+            </div>
+          )}
           {[
             { label: 'Member', value: payment.memberName },
-            { label: 'Amount', value: `₹${payment.amount}` + (payment.isEdited ? ' (✏️ Edited)' : '') },
+            { label: 'Amount', value: `₹${payment.amount.toLocaleString('en-IN')}` + (payment.isEdited ? ' (✏️ Edited)' : '') },
             { label: 'Mode', value: payment.paymentMode },
             { label: 'Date', value: format(payment.timestamp, 'dd MMM yyyy, hh:mm a') },
             payment.planName && { label: 'Plan', value: payment.planName },
             payment.batch && { label: 'Batch', value: payment.batch },
+            payment.startDate > 0 && { label: 'Plan period', value: `${format(payment.startDate, 'dd MMM yyyy')} – ${format(payment.endDate, 'dd MMM yyyy')}` },
             payment.notes && { label: 'Notes', value: payment.notes },
           ].filter(Boolean).map((row: { label: string; value: string } | false | "" | undefined) => {
             if (!row) return null;
