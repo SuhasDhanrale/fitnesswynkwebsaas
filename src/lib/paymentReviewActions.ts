@@ -14,9 +14,9 @@ import { assertOwner } from './session';
 
 type ActionResult = { error?: string };
 
-function guard(): { name: string; error?: undefined } | { name?: undefined; error: string } {
+async function guard(): Promise<{ name: string; error?: undefined } | { name?: undefined; error: string }> {
   try {
-    return { name: assertOwner().name };
+    return { name: (await assertOwner()).name };
   } catch (error) {
     const forbidden = error instanceof Error && error.message === 'Forbidden';
     return { error: forbidden ? 'Only an owner can do this.' : 'Unauthorized' };
@@ -36,7 +36,7 @@ async function audit(staffName: string, action: string, details: Record<string, 
 }
 
 export async function cancelPayment(paymentId: string, reason: string): Promise<ActionResult> {
-  const who = guard();
+  const who = await guard();
   if (who.error !== undefined) return { error: who.error };
 
   try {
@@ -69,7 +69,7 @@ export async function cancelPayment(paymentId: string, reason: string): Promise<
 
 /** "Not a double, keep both": these payments are never flagged against each other again. */
 export async function markNotDouble(paymentIds: string[]): Promise<ActionResult> {
-  const who = guard();
+  const who = await guard();
   if (who.error !== undefined) return { error: who.error };
   if (paymentIds.length < 2) return { error: 'Nothing to mark.' };
 

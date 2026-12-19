@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     //    never changes who is logged in.
     const ownerCheck = purpose === 'owner';
     const confirmCheck = purpose === 'confirm';
-    const current = confirmCheck ? getAppSession() : null;
+    const current = confirmCheck ? await getAppSession() : null;
     if (confirmCheck && !current) {
       return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
     }
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
 
     // Known device (has passed the PIN before) vs the open internet. The two
     // get very different allowances — see POLICY in src/lib/pinGuard.ts.
-    const trusted = isDeviceTrusted(record);
+    const trusted = await isDeviceTrusted(record);
     const bucket = bucketFor(trusted);
 
     // Consume before checking, so parallel requests cannot slip past the limit.
@@ -94,11 +94,11 @@ export async function POST(req: NextRequest) {
     await clearAttempts(bucket);
     const name = current ? current.name : profile ? profile.name : 'Owner';
     if (!confirmCheck) {
-      setSessionCookie({ role, profileId: profile ? profile.id : 0, name });
+      await setSessionCookie({ role, profileId: profile ? profile.id : 0, name });
     }
     // Refresh the 90-day window on every success, so a device in daily use
     // never falls back to the unknown-device budget.
-    setDeviceCookie(record.trustVersion);
+    await setDeviceCookie(record.trustVersion);
 
     return NextResponse.json(
       { ok: true, role, name },

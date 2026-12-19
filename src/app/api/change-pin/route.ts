@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   // Owners only: PINs are the keys to the money.
   let session;
   try {
-    session = assertOwner();
+    session = await assertOwner();
   } catch {
     return NextResponse.json({ ok: false, error: 'Only an owner can change PINs' }, { status: 403 });
   }
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'PIN record not found' }, { status: 500 });
     }
 
-    const bucket = bucketFor(isDeviceTrusted(record));
+    const bucket = bucketFor(await isDeviceTrusted(record));
 
     const attempt = await consumeAttempt(bucket);
     // No delay on an already-blocked attempt: the counter is doing the work, and
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
       const updated = await fetchPinRecord();
       // Keep the device doing the change recognised, or whoever just rotated
       // the PIN would immediately land in the unknown-device budget.
-      if (updated) setDeviceCookie(updated.trustVersion);
+      if (updated) await setDeviceCookie(updated.trustVersion);
     }
 
     return NextResponse.json({ ok: true });

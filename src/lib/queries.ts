@@ -67,16 +67,16 @@ interface UseMembersOptions {
   pageSize?: number;
 }
 
-function requireSession(): void {
-  assertAppSession();
+async function requireSession(): Promise<void> {
+  await assertAppSession();
 }
 
 /**
  * Earnings and spending are for owners only. Throwing here (not just hiding a
  * menu link) is what keeps an admin who types /finances from seeing anything.
  */
-function requireOwner(): void {
-  assertOwner();
+async function requireOwner(): Promise<void> {
+  await assertOwner();
 }
 
 function mapMember(m: Row): Member {
@@ -197,7 +197,7 @@ function mapTask(t: Row): Task {
 }
 
 export async function fetchMembers(opts: UseMembersOptions = {}): Promise<{ data: Member[]; count: number }> {
-  requireSession();
+  await requireSession();
 
   const { search = '', status = 'All', plan = 'All', page = 0, pageSize } = opts;
   const where: string[] = [];
@@ -263,7 +263,7 @@ export async function fetchExpiringMembers(
   withinDays = 7,
   limit = 20
 ): Promise<{ data: Member[]; count: number }> {
-  requireSession();
+  await requireSession();
 
   // Matches /renewals: already expired and expiring inside the window are one
   // list, because both need the same phone call.
@@ -285,7 +285,7 @@ export async function fetchExpiringMembers(
 }
 
 export async function fetchMembersList(): Promise<Pick<Member, 'id' | 'name' | 'phoneNumber'>[]> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`select id, name, phone_number from public.members order by name` as Row[];
   return rows.map((m) => ({
@@ -296,7 +296,7 @@ export async function fetchMembersList(): Promise<Pick<Member, 'id' | 'name' | '
 }
 
 export async function fetchMemberById(memberId: string | null): Promise<Member | null> {
-  requireSession();
+  await requireSession();
 
   if (!memberId) return null;
   const rows = await sql`select * from public.members where id = ${memberId}::uuid limit 1` as Row[];
@@ -304,7 +304,7 @@ export async function fetchMemberById(memberId: string | null): Promise<Member |
 }
 
 export async function fetchMemberRenewalDetails(memberId: string): Promise<MemberRenewalDetails | null> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`
     select plan_name, batch, duration_label, expiry_date
@@ -327,7 +327,7 @@ export async function fetchPayments(
   pageSize = 50,
   search = ''
 ): Promise<{ data: Payment[]; count: number }> {
-  requireOwner();
+  await requireOwner();
 
   // Cancelled payments (double entries) are left out: this feeds the
   // dashboard's recent list. The Finances page shows them via financeQueries.
@@ -351,7 +351,7 @@ export async function fetchPayments(
 }
 
 export async function fetchMemberPayments(memberId: string | null): Promise<Payment[]> {
-  requireSession();
+  await requireSession();
 
   if (!memberId) return [];
   const rows = await sql`
@@ -367,7 +367,7 @@ export async function fetchExpenses(
   pageSize = 50,
   search = ''
 ): Promise<{ data: Expense[]; count: number }> {
-  requireOwner();
+  await requireOwner();
 
   const params: unknown[] = [];
   const where = search ? 'where title ilike $1 or notes ilike $1' : '';
@@ -387,7 +387,7 @@ export async function fetchExpenses(
 }
 
 export async function fetchScheduledExpenses(): Promise<ScheduledExpense[]> {
-  requireOwner();
+  await requireOwner();
 
   const rows = await sql`
     select * from public.scheduled_expenses
@@ -406,7 +406,7 @@ export async function fetchScheduledExpenses(): Promise<ScheduledExpense[]> {
 }
 
 export async function fetchEnquiries(): Promise<Enquiry[]> {
-  requireSession();
+  await requireSession();
 
   // The latest remark is joined in so a card can show "what did we last discuss"
   // without a per-enquiry round trip. Full history comes from fetchEnquiryRemarks.
@@ -436,7 +436,7 @@ export async function fetchEnquiries(): Promise<Enquiry[]> {
 }
 
 export async function fetchEnquiryRemarks(enquiryId: string): Promise<EnquiryRemark[]> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`
     select * from public.enquiry_remarks
@@ -453,7 +453,7 @@ export async function fetchEnquiryRemarks(enquiryId: string): Promise<EnquiryRem
 }
 
 export async function fetchTodayAttendance(todayMidnight: number): Promise<Attendance[]> {
-  requireSession();
+  await requireSession();
 
   // `todayMidnight` is computed client-side (getTodayMidnight) and passed in so the
   // read always matches the exact value markAttendance/unmarkAttendance wrote — the
@@ -476,7 +476,7 @@ export async function fetchTodayAttendance(todayMidnight: number): Promise<Atten
 }
 
 export async function fetchMemberAttendance(memberId: string | null): Promise<Attendance[]> {
-  requireSession();
+  await requireSession();
 
   if (!memberId) return [];
   const rows = await sql`
@@ -497,7 +497,7 @@ export async function fetchMemberAttendance(memberId: string | null): Promise<At
 }
 
 export async function fetchAttendanceTrend(daysBack: number): Promise<{ date: number; count: number }[]> {
-  requireSession();
+  await requireSession();
 
   const since = Date.now() - daysBack * 24 * 60 * 60 * 1000;
   const rows = await sql`
@@ -521,7 +521,7 @@ export async function fetchAttendanceTrend(daysBack: number): Promise<{ date: nu
  * so the count lines up with the rows markAttendance writes.
  */
 export async function fetchDashboardStats(todayMidnight: number): Promise<DashboardStats> {
-  requireSession();
+  await requireSession();
 
   const now = Date.now();
   const weekAhead = now + 7 * 86400000;
@@ -547,12 +547,12 @@ export async function fetchDashboardStats(todayMidnight: number): Promise<Dashbo
     expired_members: Number(stats.expired_members || 0),
     // Admins never receive the monthly takings — zeroed on the server, and
     // the dashboard hides the card for them.
-    monthly_collection: isOwnerSession() ? Number(stats.monthly_collection || 0) : 0,
+    monthly_collection: (await isOwnerSession()) ? Number(stats.monthly_collection || 0) : 0,
   };
 }
 
 export async function fetchFinanceStats(): Promise<FinanceStats> {
-  requireOwner();
+  await requireOwner();
 
   const rows = await sql`select public.get_finance_stats() as stats` as Row[];
   const stats = (rows[0]?.stats || {}) as Row;
@@ -567,7 +567,7 @@ export async function fetchFinanceStats(): Promise<FinanceStats> {
 }
 
 export async function fetchFinanceSummary(daysBack: number): Promise<FinanceSummaryMonth[]> {
-  requireOwner();
+  await requireOwner();
 
   const rows = await sql`select public.get_finance_summary(${daysBack}) as summary` as Row[];
   const summary = Array.isArray(rows[0]?.summary) ? rows[0].summary as Row[] : [];
@@ -580,7 +580,7 @@ export async function fetchFinanceSummary(daysBack: number): Promise<FinanceSumm
 }
 
 export async function fetchMemberRetention(): Promise<{ active: number; expired: number }> {
-  requireSession();
+  await requireSession();
 
   // Live roster only, like the Members page. The old get_member_retention()
   // function counted every cancelled / inactive / on-hold member as "expired".
@@ -600,7 +600,7 @@ export async function fetchMemberRetention(): Promise<{ active: number; expired:
 }
 
 export async function fetchPlanDistribution(): Promise<{ name: string; value: number }[]> {
-  requireSession();
+  await requireSession();
 
   // Who is on which plan right now — ended and lapsed memberships left out.
   const rows = await sql`
@@ -616,7 +616,7 @@ export async function fetchPlanDistribution(): Promise<{ name: string; value: nu
 }
 
 export async function fetchGymSettings(): Promise<GymSettings | null> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`select * from public.gym_settings where id = 1 limit 1` as Row[];
   const settings = rows[0];
@@ -653,7 +653,7 @@ export async function fetchStaffProfiles(): Promise<StaffProfile[]> {
  */
 export async function fetchCurrentSession(): Promise<{ role: 'owner' | 'admin'; name: string } | null> {
   try {
-    const session = assertAppSession();
+    const session = await assertAppSession();
     return { role: session.role, name: session.name };
   } catch {
     return null;
@@ -661,7 +661,7 @@ export async function fetchCurrentSession(): Promise<{ role: 'owner' | 'admin'; 
 }
 
 export async function fetchTasks(): Promise<Task[]> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`select * from public.tasks order by timestamp desc` as Row[];
   return rows.map(mapTask);
@@ -672,7 +672,7 @@ export async function fetchTasks(): Promise<Task[]> {
  * (pass an end-of-day timestamp); omit it to count everything up to now.
  */
 export async function fetchMemberActivityStats(sinceMs: number, untilMs?: number): Promise<{ newMembers: number; paymentCount: number; paymentTotal: number }> {
-  requireSession();
+  await requireSession();
 
   const endMs = untilMs ?? Date.now();
 
@@ -684,7 +684,7 @@ export async function fetchMemberActivityStats(sinceMs: number, untilMs?: number
   ` as Row[];
 
   // The count is harmless; the rupee total is owner-only.
-  const showTotal = isOwnerSession();
+  const showTotal = await isOwnerSession();
 
   const paymentRows = await sql`
     select count(*)::int as count, coalesce(sum(amount), 0)::int as total
@@ -701,7 +701,7 @@ export async function fetchMemberActivityStats(sinceMs: number, untilMs?: number
 }
 
 export async function fetchMemberReminders(memberId?: string): Promise<{ id: string; memberId: string; reminderDate: number; reminderNote: string; isCompleted: boolean }[]> {
-  requireSession();
+  await requireSession();
 
   const rows = memberId
     ? await sql`
@@ -725,7 +725,7 @@ export async function fetchMemberReminders(memberId?: string): Promise<{ id: str
 }
 
 export async function fetchPendingRemindersCount(): Promise<number> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`
     select count(*)::int as count
@@ -753,7 +753,7 @@ export async function fetchUpcomingBirthdays(
   todayMidnight: number,
   windowDays = 30
 ): Promise<MemberBirthday[]> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`
     select id, name, phone_number, instagram_handle, birth_day, birth_month, birth_year
@@ -789,7 +789,7 @@ export async function fetchBirthdaysInMonth(
   month: number,
   todayMidnight: number
 ): Promise<MemberBirthday[]> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`
     select id, name, phone_number, instagram_handle, birth_day, birth_month, birth_year
@@ -821,7 +821,7 @@ export async function fetchBirthdaysInMonth(
 export async function fetchMemberReferrals(
   memberId: string | null
 ): Promise<{ id: string; name: string; startDate: number }[]> {
-  requireSession();
+  await requireSession();
 
   if (!memberId) return [];
   const rows = await sql`
@@ -840,7 +840,7 @@ export async function fetchMemberReferrals(
 
 /** Active members still missing a signed consent form — drives the nudge. */
 export async function fetchConsentPendingCount(): Promise<number> {
-  requireSession();
+  await requireSession();
 
   const rows = await sql`
     select count(*)::int as count
@@ -867,7 +867,7 @@ export interface ActivityEntry {
 export async function fetchActivityLog(
   opts: { staffName?: string | null; before?: number | null; limit?: number } = {}
 ): Promise<ActivityEntry[]> {
-  requireOwner();
+  await requireOwner();
 
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
   const staffName = opts.staffName || null;

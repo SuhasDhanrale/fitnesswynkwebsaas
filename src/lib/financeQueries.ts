@@ -92,7 +92,7 @@ export async function fetchFinancePeriod(
   prevFromMs?: number,
   prevToMs?: number
 ): Promise<FinancePeriod> {
-  assertOwner();
+  await assertOwner();
 
   const rows = await sql.query(
     `select p.*, ${DOUBLE_FLAG_SQL}
@@ -127,7 +127,7 @@ export async function fetchFinancePeriod(
 
 /** Expenses dated in [fromMs, toMs). */
 export async function fetchExpenseTotal(fromMs: number, toMs: number): Promise<number> {
-  assertOwner();
+  await assertOwner();
 
   const rows = await sql`
     select coalesce(sum(amount), 0) as total
@@ -142,7 +142,7 @@ export async function fetchExpenseTotal(fromMs: number, toMs: number): Promise<n
  * the start of each month and the start of the next year.
  */
 export async function fetchFinanceYear(boundaries: number[]): Promise<number[]> {
-  assertOwner();
+  await assertOwner();
   if (boundaries.length !== 13) throw new Error('Expected 13 month boundaries');
 
   const rows = await sql`
@@ -177,7 +177,7 @@ export interface PendingDue {
 
 /** Everyone who still owes money right now, biggest amount first. */
 export async function fetchPendingDues(): Promise<PendingDue[]> {
-  assertOwner();
+  await assertOwner();
 
   const rows = await sql`
     select id, name, phone_number, plan_name, due_amount, start_date
@@ -200,7 +200,7 @@ export async function fetchPendingDues(): Promise<PendingDue[]> {
  * first. Partners can fall outside the month being viewed.
  */
 export async function fetchDoubleGroup(paymentId: string): Promise<Payment[]> {
-  assertOwner();
+  await assertOwner();
 
   const rows = await sql.query(
     `select q.*

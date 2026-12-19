@@ -108,8 +108,8 @@ export async function fetchLoginProfile(profileId: number): Promise<StaffLoginPr
  * trust version. A "Forget all devices" bump makes every existing cookie stale,
  * which drops those devices back to the unknown-device budget.
  */
-export function isDeviceTrusted(record: PinRecord): boolean {
-  const cookieVersion = readDeviceTrustVersion();
+export async function isDeviceTrusted(record: PinRecord): Promise<boolean> {
+  const cookieVersion = await readDeviceTrustVersion();
   return cookieVersion !== null && cookieVersion === record.trustVersion;
 }
 

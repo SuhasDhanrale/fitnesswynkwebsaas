@@ -11,7 +11,7 @@ function isSameOrigin(req: NextRequest, originHeader: string): boolean {
   }
 }
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   if (!STATE_CHANGING_METHODS.has(req.method)) {
     return NextResponse.next();
   }

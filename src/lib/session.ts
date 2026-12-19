@@ -104,8 +104,8 @@ export function isValidSessionToken(token: string | undefined): boolean {
   return parseSessionToken(token) !== null;
 }
 
-export function setSessionCookie(session: AppSession): void {
-  cookies().set(COOKIE_NAME, createSessionToken(session), {
+export async function setSessionCookie(session: AppSession): Promise<void> {
+  (await cookies()).set(COOKIE_NAME, createSessionToken(session), {
     httpOnly: true,
     sameSite: 'strict',
     secure: process.env.NODE_ENV === 'production',
@@ -114,8 +114,8 @@ export function setSessionCookie(session: AppSession): void {
   });
 }
 
-export function clearSessionCookie(): void {
-  cookies().set(COOKIE_NAME, '', {
+export async function clearSessionCookie(): Promise<void> {
+  (await cookies()).set(COOKIE_NAME, '', {
     httpOnly: true,
     sameSite: 'strict',
     secure: process.env.NODE_ENV === 'production',
@@ -124,16 +124,16 @@ export function clearSessionCookie(): void {
   });
 }
 
-export function getAppSession(): AppSession | null {
-  return parseSessionToken(cookies().get(COOKIE_NAME)?.value);
+export async function getAppSession(): Promise<AppSession | null> {
+  return parseSessionToken((await cookies()).get(COOKIE_NAME)?.value);
 }
 
-export function hasAppSession(): boolean {
-  return getAppSession() !== null;
+export async function hasAppSession(): Promise<boolean> {
+  return (await getAppSession()) !== null;
 }
 
-export function assertAppSession(): AppSession {
-  const session = getAppSession();
+export async function assertAppSession(): Promise<AppSession> {
+  const session = await getAppSession();
   if (!session) {
     throw new Error('Unauthorized');
   }
@@ -144,16 +144,16 @@ export function assertAppSession(): AppSession {
  * Money and admin-only controls. The role comes from the signed cookie, never
  * from the browser, so hiding a menu item is not what keeps staff out — this is.
  */
-export function assertOwner(): AppSession {
-  const session = assertAppSession();
+export async function assertOwner(): Promise<AppSession> {
+  const session = await assertAppSession();
   if (session.role !== 'owner') {
     throw new Error('Forbidden');
   }
   return session;
 }
 
-export function isOwnerSession(): boolean {
-  return getAppSession()?.role === 'owner';
+export async function isOwnerSession(): Promise<boolean> {
+  return (await getAppSession())?.role === 'owner';
 }
 
 /* -------------------------------------------------------------------------- */
@@ -171,7 +171,7 @@ function signDevice(payload: string): string {
   );
 }
 
-export function setDeviceCookie(trustVersion: number): void {
+export async function setDeviceCookie(trustVersion: number): Promise<void> {
   const payload: DevicePayload = {
     v: 1,
     exp: Math.floor(Date.now() / 1000) + DEVICE_MAX_AGE_SECONDS,
@@ -180,7 +180,7 @@ export function setDeviceCookie(trustVersion: number): void {
   };
   const encodedPayload = base64Url(JSON.stringify(payload));
 
-  cookies().set(DEVICE_COOKIE_NAME, `${encodedPayload}.${signDevice(encodedPayload)}`, {
+  (await cookies()).set(DEVICE_COOKIE_NAME, `${encodedPayload}.${signDevice(encodedPayload)}`, {
     httpOnly: true,
     sameSite: 'strict',
     secure: process.env.NODE_ENV === 'production',
@@ -195,8 +195,8 @@ export function setDeviceCookie(trustVersion: number): void {
  * version in the database — a mismatch means "Forget all devices" has been used
  * since, so the device counts as unknown again.
  */
-export function readDeviceTrustVersion(): number | null {
-  const token = cookies().get(DEVICE_COOKIE_NAME)?.value;
+export async function readDeviceTrustVersion(): Promise<number | null> {
+  const token = (await cookies()).get(DEVICE_COOKIE_NAME)?.value;
   if (!token) return null;
 
   const [encodedPayload, signature, extra] = token.split('.');

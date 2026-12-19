@@ -20,9 +20,9 @@ function ok(): ActionResult {
   return {};
 }
 
-function requireSession(): ActionResult | null {
+async function requireSession(): Promise<ActionResult | null> {
   try {
-    assertAppSession();
+    await assertAppSession();
     return null;
   } catch {
     return { error: 'Unauthorized' };
@@ -30,9 +30,9 @@ function requireSession(): ActionResult | null {
 }
 
 /** Owner-only actions: money corrections, deletions, settings, staff, devices. */
-function requireOwner(): ActionResult | null {
+async function requireOwner(): Promise<ActionResult | null> {
   try {
-    assertOwner();
+    await assertOwner();
     return null;
   } catch (error) {
     const forbidden = error instanceof Error && error.message === 'Forbidden';
@@ -48,7 +48,7 @@ function requireOwner(): ActionResult | null {
  */
 async function audit(action: string, details?: Record<string, unknown>): Promise<void> {
   try {
-    const session = assertAppSession();
+    const session = await assertAppSession();
     await sql`
       insert into public.audit_log (staff_name, action, details)
       values (${session.name}, ${action}, ${details ? JSON.stringify(details) : null}::jsonb)
@@ -92,7 +92,7 @@ async function lookup(
 export async function addMember(
   data: Omit<Member, 'id'> & { initialPayments: { amount: number; mode: 'Cash' | 'UPI' }[] }
 ): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   const { initialPayments, ...memberData } = data;
@@ -161,7 +161,7 @@ export async function updateMember(
     referred_by_name: string | null;
   }
 ): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   // A member cannot refer themselves — the roster picker matches on name, so a
@@ -205,7 +205,7 @@ export async function updateMember(
  * simply stop it being recorded. The signed date is stamped, never typed.
  */
 export async function setConsentForm(memberId: string, signed: boolean): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -224,7 +224,7 @@ export async function setConsentForm(memberId: string, signed: boolean): Promise
 }
 
 export async function deleteMember(memberId: string): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   try {
@@ -241,7 +241,7 @@ export async function deleteMember(memberId: string): Promise<ActionResult> {
 export async function processPaymentAndRenewal(
   data: Omit<Payment, 'id' | 'memberName' | 'timestamp'> & { memberName?: string }
 ): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   const memberName = data.memberName || 'Manual Entry';
@@ -298,7 +298,7 @@ export async function logPaymentAndUpdateMember(data: {
   /** Set after the person saw the "already logged" warning and chose to go on. */
   confirmRepeat?: boolean;
 }): Promise<ActionResult & { possibleRepeat?: { amount: number; timestamp: number } }> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   const timestamp = Date.now();
@@ -375,7 +375,7 @@ export async function correctPaymentAmount(
   newAmount: number,
   reason: string
 ): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   try {
@@ -403,7 +403,7 @@ export async function correctPaymentAmount(
 }
 
 export async function markAttendance(memberId: string, todayMidnight: number): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -421,7 +421,7 @@ export async function markAttendance(memberId: string, todayMidnight: number): P
 }
 
 export async function unmarkAttendance(memberId: string, todayMidnight: number): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -450,7 +450,7 @@ export async function addEnquiry(data: {
   next_followup_date: number | null;
   notes: string;
 }): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   const id = uuidv4();
@@ -539,7 +539,7 @@ export async function updateEnquiry(
     expected_joining_date: number | null;
   }
 ): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   // If the user changed the status by hand, honour it. Otherwise let the trial
@@ -579,7 +579,7 @@ export async function updateEnquiry(
 
 /** Adds a dated entry to the conversation history and stamps Last Contact. */
 export async function addEnquiryRemark(id: string, note: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   const text = note.trim();
@@ -610,7 +610,7 @@ export async function addEnquiryRemark(id: string, note: string): Promise<Action
 }
 
 export async function markEnquiryConverted(id: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -639,7 +639,7 @@ export async function markEnquiryLost(
   reason: string,
   note: string
 ): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -664,7 +664,7 @@ export async function markEnquiryLost(
 
 /** Puts a closed lead back in the working list. */
 export async function reopenEnquiry(id: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -696,7 +696,7 @@ export async function addExpense(data: {
   amount: number;
   notes: string;
 }): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -712,7 +712,7 @@ export async function addExpense(data: {
 }
 
 export async function deleteExpense(id: string): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   try {
@@ -733,7 +733,7 @@ export async function addScheduledExpense(data: {
   notes: string;
   next_due_date: number;
 }): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   try {
@@ -753,7 +753,7 @@ export async function addScheduledExpense(data: {
 }
 
 export async function deleteScheduledExpense(id: string): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   try {
@@ -774,7 +774,7 @@ export async function createTask(data: {
   priority: string;
   due_date: number | null;
 }): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -804,7 +804,7 @@ export async function updateTask(
     due_date?: number | null;
   }
 ): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   const assignments: string[] = [];
@@ -846,7 +846,7 @@ export async function addStaffProfile(
   avatarColor: string,
   role: 'owner' | 'admin' = 'admin'
 ): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   try {
@@ -870,7 +870,7 @@ export async function saveGymSettings(settings: {
   batches: string[];
   durations: string[];
 }): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   try {
@@ -913,7 +913,7 @@ export async function saveGymSettings(settings: {
  * dropdowns" should never quietly clear the payment details.
  */
 export async function resetPlansAndBatches(code: string): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   const guard = await verifyResetCode(code);
@@ -942,7 +942,7 @@ export async function endMembership(data: {
   reminderDate?: number;
   reminderNote?: string;
 }): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -979,7 +979,7 @@ export async function endMembership(data: {
 }
 
 export async function reactivateMember(memberId: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -1000,7 +1000,7 @@ export async function reactivateMember(memberId: string): Promise<ActionResult> 
 }
 
 export async function completeReminder(reminderId: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = await requireSession();
   if (auth) return auth;
 
   try {
@@ -1026,13 +1026,13 @@ export async function completeReminder(reminderId: string): Promise<ActionResult
  * Every other device must enter the PIN again to be recognised.
  */
 export async function forgetOtherDevices(): Promise<ActionResult> {
-  const auth = requireOwner();
+  const auth = await requireOwner();
   if (auth) return auth;
 
   try {
     await bumpDeviceTrustVersion();
     const updated = await fetchPinRecord();
-    if (updated) setDeviceCookie(updated.trustVersion);
+    if (updated) await setDeviceCookie(updated.trustVersion);
     await audit('Forgot All Other Devices');
     return ok();
   } catch (error) {
