@@ -1,7 +1,6 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
-import { logAuditAction } from '@/lib/actions';
 import { fetchCurrentSession } from '@/lib/queries';
 import { queryClient } from '@/lib/queryClient';
 
@@ -14,7 +13,6 @@ interface AuthContextValue {
   isOwner: boolean;
   login: (name: string, role: StaffRole) => void;
   logout: () => void;
-  logAction: (action: string, details?: Record<string, unknown>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -78,17 +76,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearLocal();
   }, [clearLocal]);
 
-  const logAction = useCallback(async (action: string, details?: Record<string, unknown>) => {
-    const user = sessionStorage.getItem(SESSION_KEY) ?? 'Unknown';
-    await logAuditAction(user, action, details);
-  }, []);
-
   // Don't render until hydrated to avoid SSR mismatch
   if (!hydrated) return null;
 
   return (
     <AuthContext.Provider
-      value={{ currentUser, role, isOwner: role === 'owner', login, logout, logAction }}
+      value={{ currentUser, role, isOwner: role === 'owner', login, logout }}
     >
       {children}
     </AuthContext.Provider>

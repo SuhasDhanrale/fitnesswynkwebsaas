@@ -19,7 +19,6 @@ import {
   type MemberExtras,
 } from '@/components/members/MemberExtrasFields';
 import { useApp } from '@/context/AppContext';
-import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
 import { useMembersList } from '@/hooks/useMembers';
 import { addMember } from '@/lib/actions';
@@ -36,7 +35,6 @@ type PaymentStatus = 'Fully Paid' | 'Partial' | 'Unpaid';
 
 export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose }) => {
   const { state } = useApp();
-  const { logAction } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const { data: membersList = [] } = useMembersList();
@@ -169,7 +167,6 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({ isOpen, onClose 
       if (result && result.error) {
         showToast(`Failed to save: ${result.error}`);
       } else {
-        logAction('Added Member', { memberName: name.trim(), totalReceived });
         // Close as soon as the member is saved; lists refresh in the background.
         void Promise.all([
           queryClient.invalidateQueries({ queryKey: ['members'] }),

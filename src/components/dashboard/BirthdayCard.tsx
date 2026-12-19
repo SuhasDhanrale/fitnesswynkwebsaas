@@ -11,6 +11,7 @@ import { buildBirthdayWhatsApp } from '@/lib/whatsapp';
 import { buildTagString } from '@/lib/instagram';
 import { formatBirthday, getTodayMidnight } from '@/lib/dateUtils';
 import { MemberBirthday } from '@/types';
+import { useOpenContact } from '@/hooks/useOpenContact';
 import styles from './BirthdayCard.module.css';
 
 /** Two weeks is far enough to plan a post, near enough to still feel relevant. */
@@ -30,6 +31,7 @@ interface BirthdayCardProps {
 export const BirthdayCard: React.FC<BirthdayCardProps> = ({ onSelectMember }) => {
   const { state } = useApp();
   const { showToast } = useToast();
+  const openContact = useOpenContact();
 
   const todayMidnight = getTodayMidnight();
 
@@ -47,7 +49,7 @@ export const BirthdayCard: React.FC<BirthdayCardProps> = ({ onSelectMember }) =>
   const handles = birthdays.map(b => b.instagramHandle).filter(Boolean);
 
   const wish = (b: MemberBirthday) =>
-    window.open(buildBirthdayWhatsApp(b.phoneNumber, b.name, state.settings.gymName), '_blank');
+    openContact(buildBirthdayWhatsApp(b.phoneNumber, b.name, state.settings.gymName), b.phoneNumber);
 
   const copyHandles = async () => {
     const tags = buildTagString(handles);

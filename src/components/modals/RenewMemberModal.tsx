@@ -10,7 +10,6 @@ import { FilterChip } from '@/components/ui/FilterChip';
 import { useToast } from '@/components/ui/Toast';
 import { useSaveLock } from '@/hooks/useSaveLock';
 import { useApp } from '@/context/AppContext';
-import { useAuth } from '@/context/AuthContext';
 import { logPaymentAndUpdateMember } from '@/lib/actions';
 import { RepeatPaymentPrompt } from './RepeatPaymentPrompt';
 import { calcEndDate } from '@/lib/dateUtils';
@@ -33,7 +32,6 @@ const withCurrent = (options: string[], current: string) =>
 export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onClose, member }) => {
   const { state } = useApp();
   const { showToast } = useToast();
-  const { logAction } = useAuth();
   const queryClient = useQueryClient();
   const today = format(new Date(), 'yyyy-MM-dd');
 
@@ -144,7 +142,6 @@ export const RenewMemberModal: React.FC<RenewMemberModalProps> = ({ isOpen, onCl
         return;
       }
 
-      logAction('Renewed Member', { memberName: member.name, amount: totalReceived, dueAmount });
 
       // Saved — close now and let lists refresh in the background.
       void Promise.all([

@@ -24,6 +24,7 @@ import { reactivateMember } from '@/lib/actions';
 import { buildMemberWhatsApp, buildCallLink } from '@/lib/whatsapp';
 import { Payment } from '@/types';
 import styles from './MemberDetailDrawer.module.css';
+import { useOpenContact } from '@/hooks/useOpenContact';
 import { useSaveLock } from '@/hooks/useSaveLock';
 
 interface MemberDetailDrawerProps {
@@ -34,8 +35,9 @@ interface MemberDetailDrawerProps {
 }
 
 export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId, onClose, onOpenMember }) => {
-  const { logAction, isOwner } = useAuth();
+  const { isOwner } = useAuth();
   const { showToast } = useToast();
+  const openContact = useOpenContact();
   const [activeTab, setActiveTab] = useState<'payments' | 'attendance'>('payments');
   const [editOpen, setEditOpen] = useState(false);
   const [renewOpen, setRenewOpen] = useState(false);
@@ -77,7 +79,6 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
       return;
     }
 
-    logAction('Deleted Member', { memberName: member.name });
 
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['members'] }),
@@ -135,8 +136,8 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
               {displayStatus === 'inactive' && 'INACTIVE'}
             </div>
             <div className={styles.actionsGrid}>
-              <Button variant="ghost" icon="Phone" fullWidth onClick={() => window.open(buildCallLink(member.phoneNumber), '_blank')}>Call</Button>
-              <Button variant="whatsapp" icon="MessageCircle" fullWidth onClick={() => window.open(buildMemberWhatsApp(member.phoneNumber, member.name, format(member.expiryDate, 'dd MMM yyyy')), '_blank')}>WhatsApp</Button>
+              <Button variant="ghost" icon="Phone" fullWidth onClick={() => openContact(buildCallLink(member.phoneNumber), member.phoneNumber)}>Call</Button>
+              <Button variant="whatsapp" icon="MessageCircle" fullWidth onClick={() => openContact(buildMemberWhatsApp(member.phoneNumber, member.name, format(member.expiryDate, 'dd MMM yyyy')), member.phoneNumber)}>WhatsApp</Button>
             </div>
           </div>
 
@@ -264,7 +265,6 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
                   showToast(`Failed to reactivate: ${result.error}`, 'error');
                   return;
                 }
-                logAction('Reactivated Member', { memberName: member.name });
                 await Promise.all([
                   queryClient.invalidateQueries({ queryKey: ['members'] }),
                   queryClient.invalidateQueries({ queryKey: ['members_list'] }),

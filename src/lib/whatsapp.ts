@@ -1,7 +1,28 @@
-export const buildWhatsAppLink = (phone: string, message: string): string =>
-  `https://wa.me/91${phone}?text=${encodeURIComponent(message)}`;
+/**
+ * Reduce a saved phone number to the 10-digit Indian mobile number, or null
+ * if it can't be one. Older records were saved as "+91 88286 90277",
+ * "09876543210" and so on, and gluing "91" in front of those made a link
+ * WhatsApp couldn't open.
+ */
+export const normalizeIndianPhone = (phone: string | null | undefined): string | null => {
+  let digits = (phone ?? '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+};
 
-export const buildCallLink = (phone: string): string => `tel:+91${phone}`;
+// If the number is unusable, still open WhatsApp with the message ready so
+// the person can pick the contact themselves, instead of a dead link.
+export const buildWhatsAppLink = (phone: string, message: string): string => {
+  const number = normalizeIndianPhone(phone);
+  const text = encodeURIComponent(message);
+  return number ? `https://wa.me/91${number}?text=${text}` : `https://wa.me/?text=${text}`;
+};
+
+export const buildCallLink = (phone: string): string => {
+  const number = normalizeIndianPhone(phone);
+  return number ? `tel:+91${number}` : `tel:${(phone ?? '').replace(/[^\d+]/g, '')}`;
+};
 
 export const buildRenewalWhatsApp = (phone: string, name: string, daysLeft: number, isExpired: boolean): string => {
   const message = isExpired

@@ -13,6 +13,7 @@ import { instagramProfileUrl } from '@/lib/instagram';
 import { buildBirthdayWhatsApp } from '@/lib/whatsapp';
 import { birthdayCountdown, daysUntilBirthday, formatBirthday, turningAge } from '@/lib/dateUtils';
 import { Member } from '@/types';
+import { useOpenContact } from '@/hooks/useOpenContact';
 import styles from './MemberProfileCard.module.css';
 
 interface MemberProfileCardProps {
@@ -34,6 +35,7 @@ interface MemberProfileCardProps {
 export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({ member, onOpenMember, onEdit }) => {
   const { state } = useApp();
   const { showToast } = useToast();
+  const openContact = useOpenContact();
   const [savingConsent, setSavingConsent] = useState(false);
 
   const { data: referrals = [] } = useQuery({
@@ -101,9 +103,9 @@ export const MemberProfileCard: React.FC<MemberProfileCardProps> = ({ member, on
             <Button
               variant="whatsapp"
               icon="MessageCircle"
-              onClick={() => window.open(
+              onClick={() => openContact(
                 buildBirthdayWhatsApp(member.phoneNumber, member.name, state.settings.gymName),
-                '_blank'
+                member.phoneNumber
               )}
             >
               Wish

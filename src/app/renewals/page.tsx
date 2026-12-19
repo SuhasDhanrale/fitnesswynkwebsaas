@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Search, X } from 'lucide-react';
 import { useMembers } from '@/hooks/useMembers';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -11,11 +11,14 @@ import { RenewMemberModal } from '@/components/modals/RenewMemberModal';
 import { isExpired, daysRemaining } from '@/lib/dateUtils';
 import { buildRenewalWhatsApp } from '@/lib/whatsapp';
 import { Member } from '@/types';
+import { useOpenContact } from '@/hooks/useOpenContact';
 import styles from './page.module.css';
 
 export default function Renewals() {
-  const { data, isLoading } = useMembers({ pageSize: 500 });
+  const { data, isLoading } = useMembers();
   const [renewMember, setRenewMember] = useState<Member | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const openContact = useOpenContact();
 
   const members = data?.data ?? [];
 
@@ -28,6 +31,16 @@ export default function Renewals() {
 
   const expiredCount = expiringMembers.filter(m => isExpired(m)).length;
   const expiringSoonCount = expiringMembers.filter(m => !isExpired(m)).length;
+
+  // Search narrows the list only; the stat boxes above keep the full counts.
+  const query = searchQuery.trim().toLowerCase();
+  const queryDigits = query.replace(/\D/g, '');
+  const visibleMembers = query
+    ? expiringMembers.filter(m =>
+        m.name.toLowerCase().includes(query) ||
+        (queryDigits.length > 0 && (m.phoneNumber ?? '').replace(/\D/g, '').includes(queryDigits))
+      )
+    : expiringMembers;
 
   return (
     <>
@@ -47,6 +60,30 @@ export default function Renewals() {
             <div className={styles.statLabel}>Expiring Soon</div>
           </div>
         </div>
+
+        {!isLoading && expiringMembers.length > 0 && (
+          <div className={styles.searchBox}>
+            <Search size={16} className={styles.searchBoxIcon} aria-hidden />
+            <input
+              type="text"
+              className={styles.searchInput}
+              placeholder="Search by name or phone"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              aria-label="Search renewals"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className={styles.searchClear}
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        )}
 
         {isLoading ? (
           <div className={styles.cardList}>
@@ -68,9 +105,16 @@ export default function Renewals() {
             title="All memberships are healthy!"
             description="No renewals needed right now."
           />
+        ) : visibleMembers.length === 0 ? (
+          <EmptyState
+            icon={Search}
+            title="No matching members"
+            description="No one due for renewal matches that name or phone."
+            action={<Button variant="primary" onClick={() => setSearchQuery('')}>Clear Search</Button>}
+          />
         ) : (
           <div className={styles.cardList}>
-            {expiringMembers.map(member => {
+            {visibleMembers.map(member => {
               const expired = isExpired(member);
               const days = daysRemaining(member);
               return (
@@ -91,7 +135,7 @@ export default function Renewals() {
                     <Button
                       variant="whatsapp"
                       icon="MessageCircle"
-                      onClick={() => window.open(buildRenewalWhatsApp(member.phoneNumber, member.name, days, expired), '_blank')}
+                      onClick={() => openContact(buildRenewalWhatsApp(member.phoneNumber, member.name, days, expired), member.phoneNumber)}
                     >
                       WhatsApp
                     </Button>

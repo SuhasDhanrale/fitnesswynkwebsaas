@@ -11,7 +11,6 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AddMemberModal } from '@/components/modals/AddMemberModal';
 import { AddEnquiryModal } from '@/components/modals/AddEnquiryModal';
-import { LogPaymentModal } from '@/components/modals/LogPaymentModal';
 import { AddExpenseModal } from '@/components/modals/AddExpenseModal';
 import { useAuth } from '@/context/AuthContext';
 import { MemberDetailDrawer } from '@/components/modals/MemberDetailDrawer';
@@ -34,7 +33,6 @@ export default function Dashboard() {
   const router = useRouter();
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [addEnquiryOpen, setAddEnquiryOpen] = useState(false);
-  const [logPaymentOpen, setLogPaymentOpen] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [updatingEnquiry, setUpdatingEnquiry] = useState<Enquiry | null>(null);
   const [renewMember, setRenewMember] = useState<Member | null>(null);
@@ -124,12 +122,28 @@ export default function Dashboard() {
           </div>
         )}
 
+        {/* Payments are taken through Renewals, so the member's plan and
+            expiry move with the money instead of a payment logged on its own. */}
+        <div className={styles.quickActions}>
+          <Button variant="dark" icon="UserPlus" fullWidth onClick={() => setAddMemberOpen(true)}>
+            Add Member
+          </Button>
+          <Button variant="dark" icon="RefreshCw" fullWidth onClick={() => router.push('/renewals')}>
+            Renewals
+          </Button>
+          <Button variant="ghost" icon="PhoneCall" fullWidth onClick={() => setAddEnquiryOpen(true)}>
+            New Enquiry
+          </Button>
+          <Button variant="ghost" icon="Receipt" fullWidth onClick={() => setAddExpenseOpen(true)}>
+            Add Expense
+          </Button>
+        </div>
+
         <TodayFocus onOpenEnquiry={setUpdatingEnquiry} onRenewMember={setRenewMember} />
 
         <BirthdayCard onSelectMember={setSelectedMemberId} />
 
-        <div className={styles.columns}>
-          {isOwner && (
+        {isOwner && (
           <div className={styles.sectionCard}>
             <div className={styles.sectionHead}>
               <h3 className={styles.sectionTitle}>Recent Payments</h3>
@@ -175,32 +189,11 @@ export default function Dashboard() {
               </>
             )}
           </div>
-          )}
-
-          <div className={styles.sectionCard}>
-            <h3 className={styles.sectionTitle}>Quick Add</h3>
-            <p className={styles.quickHint}>Log something without leaving this screen.</p>
-            <div className={styles.quickActions}>
-              <Button variant="dark" icon="UserPlus" fullWidth onClick={() => setAddMemberOpen(true)}>
-                Add Member
-              </Button>
-              <Button variant="dark" icon="CreditCard" fullWidth onClick={() => setLogPaymentOpen(true)}>
-                Log Payment
-              </Button>
-              <Button variant="ghost" icon="PhoneCall" fullWidth onClick={() => setAddEnquiryOpen(true)}>
-                New Enquiry
-              </Button>
-              <Button variant="ghost" icon="Receipt" fullWidth onClick={() => setAddExpenseOpen(true)}>
-                Add Expense
-              </Button>
-            </div>
-          </div>
-        </div>
+        )}
       </div>
 
       <AddMemberModal isOpen={addMemberOpen} onClose={() => setAddMemberOpen(false)} />
       <AddEnquiryModal isOpen={addEnquiryOpen} onClose={() => setAddEnquiryOpen(false)} />
-      <LogPaymentModal isOpen={logPaymentOpen} onClose={() => setLogPaymentOpen(false)} />
       <AddExpenseModal isOpen={addExpenseOpen} onClose={() => setAddExpenseOpen(false)} />
       <EnquiryUpdateModal enquiry={updatingEnquiry} onClose={() => setUpdatingEnquiry(null)} />
       {renewMember && (

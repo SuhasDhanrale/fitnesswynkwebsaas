@@ -37,20 +37,6 @@
   font-size: 14px;
 }
 
-/* Payments carries the list, Quick Add is a narrow rail beside it. */
-.columns {
-  display: grid;
-  grid-template-columns: 1.6fr 1fr;
-  gap: var(--space-5);
-  align-items: start;
-}
-
-@media (max-width: 900px) {
-  .columns {
-    grid-template-columns: 1fr;
-  }
-}
-
 .sectionCard {
   background: var(--color-surface);
   border-radius: var(--radius-md);
@@ -90,16 +76,18 @@
   color: var(--color-text-primary);
 }
 
-.quickHint {
-  margin: -4px 0 0;
-  font-size: 12px;
-  color: var(--color-text-secondary);
+/* The day's actions sit right under the numbers: one row on a desktop,
+   two-by-two on a phone. */
+.quickActions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-3);
 }
 
-.quickActions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+@media (max-width: 700px) {
+  .quickActions {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .listItem {

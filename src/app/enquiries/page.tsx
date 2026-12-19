@@ -14,6 +14,7 @@ import { MarkLostModal } from '@/components/modals/MarkLostModal';
 import { MarkConvertedModal } from '@/components/modals/MarkConvertedModal';
 import { StatusPill, QualityDot } from '@/components/enquiries/EnquiryPills';
 import { buildEnquiryWhatsApp, buildCallLink } from '@/lib/whatsapp';
+import { useOpenContact } from '@/hooks/useOpenContact';
 import {
   isOverdue,
   isDueToday,
@@ -39,6 +40,31 @@ const isOpenLead = (e: Enquiry) => e.status !== 'converted' && e.status !== 'los
 
 const isUpcomingTrial = (e: Enquiry) =>
   isOpenLead(e) && e.trialBooked && !!e.trialDate && e.trialDate >= getTodayMidnight();
+
+/**
+ * Everyone being followed up: a follow-up date on file, or already spoken to.
+ * The tile used to hold only follow-ups due today or overdue, so a call booked
+ * for next week vanished from it the moment it was saved.
+ */
+const isFollowupLead = (e: Enquiry) =>
+  isOpenLead(e) &&
+  (!!e.nextFollowupDate || e.status === 'followup' || e.status === 'contacted');
+
+/** Everyone with a trial, past or upcoming — not just the ones still to come. */
+const isTrialLead = (e: Enquiry) =>
+  isOpenLead(e) &&
+  (e.trialBooked || e.status === 'trial_booked' || e.status === 'trial_attended');
+
+const byDateAsc = (pick: (e: Enquiry) => number | undefined) =>
+  (a: Enquiry, b: Enquiry) => (pick(a) ?? Infinity) - (pick(b) ?? Infinity);
+const byDateDesc = (pick: (e: Enquiry) => number | undefined) =>
+  (a: Enquiry, b: Enquiry) => (pick(b) ?? 0) - (pick(a) ?? 0);
+
+interface Section {
+  title: string;
+  items: Enquiry[];
+  tone: 'alert' | 'good' | 'neutral';
+}
 
 /** The one date that matters right now, and how loudly to say it. */
 function timelineNote(e: Enquiry): { text: string; tone: string } | null {
@@ -107,13 +133,16 @@ export default function Enquiries() {
 
   // Add Enquiry lives in the TopBar on desktop, freeing a full page row.
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  const openContact = useOpenContact();
   useEffect(() => setPortalTarget(document.getElementById('topbar-portal')), []);
 
   const stats = useMemo(() => ({
     total: enquiries.length,
     newLeads: enquiries.filter(e => e.status === 'new').length,
+    followups: enquiries.filter(isFollowupLead).length,
     followupDue: enquiries.filter(e => isOpenLead(e) && isDueTodayOrOverdue(e.nextFollowupDate)).length,
-    trials: enquiries.filter(isUpcomingTrial).length,
+    trials: enquiries.filter(isTrialLead).length,
+    upcomingTrials: enquiries.filter(isUpcomingTrial).length,
     hot: enquiries.filter(e => isOpenLead(e) && e.leadQuality === 'hot').length,
     converted: enquiries.filter(e => e.status === 'converted').length,
     lost: enquiries.filter(e => e.status === 'lost').length,
@@ -133,8 +162,8 @@ export default function Enquiries() {
     const pinned = new Set(showPinned ? needsFollowup.map(e => e.id) : []);
 
     switch (filter) {
-      case 'due':       return needsFollowup;
-      case 'trials':    return enquiries.filter(isUpcomingTrial);
+      case 'due':       return enquiries.filter(isFollowupLead);
+      case 'trials':    return enquiries.filter(isTrialLead);
       case 'hot':       return enquiries.filter(e => isOpenLead(e) && e.leadQuality === 'hot');
       case 'converted': return enquiries.filter(e => e.status === 'converted');
       case 'lost':      return enquiries.filter(e => e.status === 'lost');
@@ -143,6 +172,59 @@ export default function Enquiries() {
         return enquiries.filter(e => isOpenLead(e) && !pinned.has(e.id));
     }
   }, [enquiries, needsFollowup, filter, showPinned]);
+
+  // The Follow-ups and Trials tiles split their list by date, so what is due now
+  // sits on top and nothing already handled drops out of sight.
+  const sections = useMemo((): Section[] | null => {
+    const today = getTodayMidnight();
+
+    if (filter === 'due') {
+      return [
+        {
+          title: 'Due now',
+          tone: 'alert',
+          items: mainList
+            .filter(e => isDueTodayOrOverdue(e.nextFollowupDate))
+            .sort(byDateAsc(e => e.nextFollowupDate)),
+        },
+        {
+          title: 'Upcoming',
+          tone: 'neutral',
+          items: mainList
+            .filter(e => !!e.nextFollowupDate && e.nextFollowupDate > today)
+            .sort(byDateAsc(e => e.nextFollowupDate)),
+        },
+        {
+          title: 'Followed up · no next date',
+          tone: 'good',
+          items: mainList
+            .filter(e => !e.nextFollowupDate)
+            .sort(byDateDesc(e => e.lastContactDate)),
+        },
+      ];
+    }
+
+    if (filter === 'trials') {
+      return [
+        {
+          title: 'Upcoming trials',
+          tone: 'alert',
+          items: mainList
+            .filter(e => !!e.trialDate && e.trialDate >= today)
+            .sort(byDateAsc(e => e.trialDate)),
+        },
+        {
+          title: 'Trial done or date passed',
+          tone: 'good',
+          items: mainList
+            .filter(e => !e.trialDate || e.trialDate < today)
+            .sort(byDateDesc(e => e.trialDate)),
+        },
+      ];
+    }
+
+    return null;
+  }, [filter, mainList]);
 
   // Recent wins, shown under a divider at the bottom of All. Capped at 30 days
   // so the page can't grow without limit as the year goes on — the Converted
@@ -206,10 +288,10 @@ export default function Enquiries() {
         <div className={styles.actions}>
           {isOpenLead(enquiry) && (
             <>
-              <Button variant="ghost" icon="Phone" onClick={() => window.open(buildCallLink(enquiry.phoneNumber), '_blank')}>
+              <Button variant="ghost" icon="Phone" onClick={() => openContact(buildCallLink(enquiry.phoneNumber), enquiry.phoneNumber)}>
                 Call
               </Button>
-              <Button variant="whatsapp" icon="MessageCircle" onClick={() => window.open(buildEnquiryWhatsApp(enquiry.phoneNumber, enquiry.name), '_blank')}>
+              <Button variant="whatsapp" icon="MessageCircle" onClick={() => openContact(buildEnquiryWhatsApp(enquiry.phoneNumber, enquiry.name), enquiry.phoneNumber)}>
                 WhatsApp
               </Button>
             </>
@@ -265,8 +347,10 @@ export default function Enquiries() {
         {/* ── Summary tiles double as the filter ──────────────────────────── */}
         <div className={styles.statGrid}>
           {tile('all', stats.total, 'Total', '', stats.newLeads > 0 ? `${stats.newLeads} new` : undefined)}
-          {tile('due', stats.followupDue, 'Follow-up Due', stats.followupDue > 0 ? styles.statAlert : '')}
-          {tile('trials', stats.trials, 'Trials')}
+          {tile('due', stats.followups, 'Follow-ups', stats.followupDue > 0 ? styles.statAlert : '',
+            stats.followupDue > 0 ? `${stats.followupDue} due` : undefined)}
+          {tile('trials', stats.trials, 'Trials', '',
+            stats.upcomingTrials > 0 ? `${stats.upcomingTrials} upcoming` : undefined)}
           {tile('hot', stats.hot, 'Hot Leads', stats.hot > 0 ? styles.statHot : '')}
           {tile('converted', stats.converted, 'Converted', styles.statGood)}
           {tile('lost', stats.lost, 'Lost', styles.statLost)}
@@ -321,6 +405,18 @@ export default function Enquiries() {
                     : 'Tap the highlighted tile again to see everything.'
                 }
               />
+            ) : sections ? (
+              sections.filter(s => s.items.length > 0).map(s => (
+                <div key={s.title} className={styles.followupBlock}>
+                  <div className={styles.blockHead}>
+                    <span className={styles.blockTitle}>{s.title}</span>
+                    <span className={s.tone === 'alert' ? styles.blockCount : s.tone === 'good' ? styles.blockCountGood : styles.statBadge}>
+                      {s.items.length}
+                    </span>
+                  </div>
+                  <div className={styles.cardList}>{s.items.map(renderCard)}</div>
+                </div>
+              ))
             ) : (
               <div className={styles.cardList}>{mainList.map(renderCard)}</div>
             )}

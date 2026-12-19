@@ -40,6 +40,55 @@ function requireOwner(): ActionResult | null {
   }
 }
 
+/**
+ * Record who changed what, under the name in the signed session cookie — the
+ * browser cannot pick the name, and cannot skip the entry, because every write
+ * below calls this itself once it has succeeded. Never exported, so it is not
+ * reachable as a server action. A failed log line never fails the change.
+ */
+async function audit(action: string, details?: Record<string, unknown>): Promise<void> {
+  try {
+    const session = assertAppSession();
+    await sql`
+      insert into public.audit_log (staff_name, action, details)
+      values (${session.name}, ${action}, ${details ? JSON.stringify(details) : null}::jsonb)
+    `;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('[audit_log] Failed to write:', message);
+  }
+}
+
+/** A row's display name, so the log reads "Ramesh", not an id. */
+const NAME_LOOKUP = {
+  members: 'select name as n from public.members where id = $1::uuid',
+  enquiries: 'select name as n from public.enquiries where id = $1::uuid',
+  payments: 'select member_name as n, amount from public.payments where id = $1::uuid',
+  expenses: 'select title as n, amount from public.expenses where id = $1::uuid',
+  scheduled_expenses: 'select title as n, amount from public.scheduled_expenses where id = $1::uuid',
+  tasks: 'select title as n from public.tasks where id = $1::uuid',
+  member_reminders:
+    'select m.name as n, r.reminder_note as note from public.member_reminders r join public.members m on m.id = r.member_id where r.id = $1::uuid',
+} as const;
+
+async function lookup(
+  table: keyof typeof NAME_LOOKUP,
+  id: string
+): Promise<{ n: string | null; amount?: number; note?: string }> {
+  try {
+    const rows = (await sql.query(NAME_LOOKUP[table], [id])) as Record<string, unknown>[];
+    const row = rows[0];
+    if (!row) return { n: null };
+    return {
+      n: (row.n as string | null) ?? null,
+      amount: row.amount === undefined ? undefined : Number(row.amount),
+      note: row.note === undefined ? undefined : String(row.note),
+    };
+  } catch {
+    return { n: null };
+  }
+}
+
 export async function addMember(
   data: Omit<Member, 'id'> & { initialPayments: { amount: number; mode: 'Cash' | 'UPI' }[] }
 ): Promise<ActionResult> {
@@ -82,6 +131,10 @@ export async function addMember(
     ];
 
     await sql.transaction(statements);
+    await audit('Added Member', {
+      memberName: member.name,
+      totalReceived: payable.reduce((sum, p) => sum + p.amount, 0),
+    });
     return ok();
   } catch (error) {
     return err(error);
@@ -136,6 +189,7 @@ export async function updateMember(
         referred_by_name = ${data.referred_by_name}
       where id = ${memberId}::uuid
     `;
+    await audit('Edited Member', { memberName: data.name });
     return ok();
   } catch (error) {
     return err(error);
@@ -161,6 +215,8 @@ export async function setConsentForm(memberId: string, signed: boolean): Promise
           consent_signed_at = ${signed ? Date.now() : null}
       where id = ${memberId}::uuid
     `;
+    const { n } = await lookup('members', memberId);
+    await audit(signed ? 'Marked Consent Form Signed' : 'Unmarked Consent Form', { memberName: n });
     return ok();
   } catch (error) {
     return err(error);
@@ -172,7 +228,10 @@ export async function deleteMember(memberId: string): Promise<ActionResult> {
   if (auth) return auth;
 
   try {
+    // Read the name first — after the delete there is nothing left to read.
+    const { n } = await lookup('members', memberId);
     await sql`delete from public.members where id = ${memberId}::uuid`;
+    await audit('Deleted Member', { memberName: n });
     return ok();
   } catch (error) {
     return err(error);
@@ -215,6 +274,7 @@ export async function processPaymentAndRenewal(
         where id = ${data.memberId}::uuid
       `,
     ]);
+    await audit('Recorded Payment', { memberName, amount: data.amount, mode: data.paymentMode });
     return ok();
   } catch (error) {
     return err(error);
@@ -297,6 +357,12 @@ export async function logPaymentAndUpdateMember(data: {
         where id = ${data.memberId}::uuid
       `,
     ]);
+    await audit('Renewed Member', {
+      memberName: data.memberName,
+      amount: payable.reduce((sum, p) => sum + p.amount, 0),
+      dueAmount: data.dueAmount,
+      plan: data.planName,
+    });
     return ok();
   } catch (error) {
     return err(error);
@@ -328,6 +394,8 @@ export async function correctPaymentAmount(
         where id = ${paymentId}::uuid
       `,
     ]);
+    const { n } = await lookup('payments', paymentId);
+    await audit('Corrected Payment', { memberName: n, oldAmount, newAmount, reason: reason.trim() });
     return ok();
   } catch (error) {
     return err(error);
@@ -344,6 +412,8 @@ export async function markAttendance(memberId: string, todayMidnight: number): P
       values (${uuidv4()}::uuid, ${memberId}::uuid, ${todayMidnight})
       on conflict (member_id, date) do nothing
     `;
+    const { n } = await lookup('members', memberId);
+    await audit('Marked Present', { memberName: n });
     return ok();
   } catch (error) {
     return err(error);
@@ -359,6 +429,8 @@ export async function unmarkAttendance(memberId: string, todayMidnight: number):
       delete from public.attendance
       where member_id = ${memberId}::uuid and date = ${todayMidnight}
     `;
+    const { n } = await lookup('members', memberId);
+    await audit('Unmarked Present', { memberName: n });
     return ok();
   } catch (error) {
     return err(error);
@@ -422,6 +494,7 @@ export async function addEnquiry(data: {
     }
   }
 
+  await audit('Added Enquiry', { enquiryName: data.name, source: data.source });
   return ok();
 }
 
@@ -496,6 +569,8 @@ export async function updateEnquiry(
         is_converted          = ${status === 'converted'}
       where id = ${id}::uuid
     `;
+    const { n } = await lookup('enquiries', id);
+    await audit('Updated Enquiry', { enquiryName: n, status });
     return ok();
   } catch (error) {
     return err(error);
@@ -526,6 +601,8 @@ export async function addEnquiryRemark(id: string, note: string): Promise<Action
          where id = ${id}::uuid
       `,
     ]);
+    const { n } = await lookup('enquiries', id);
+    await audit('Added Enquiry Remark', { enquiryName: n, note: text });
     return ok();
   } catch (error) {
     return err(error);
@@ -548,6 +625,8 @@ export async function markEnquiryConverted(id: string): Promise<ActionResult> {
              lost_date = null
        where id = ${id}::uuid
     `;
+    const { n } = await lookup('enquiries', id);
+    await audit('Marked Enquiry Converted', { enquiryName: n });
     return ok();
   } catch (error) {
     return err(error);
@@ -575,6 +654,8 @@ export async function markEnquiryLost(
              converted_date = null
        where id = ${id}::uuid
     `;
+    const { n } = await lookup('enquiries', id);
+    await audit('Marked Enquiry Lost', { enquiryName: n, reason });
     return ok();
   } catch (error) {
     return err(error);
@@ -602,6 +683,8 @@ export async function reopenEnquiry(id: string): Promise<ActionResult> {
              converted_date = null
        where id = ${id}::uuid
     `;
+    const { n } = await lookup('enquiries', id);
+    await audit('Reopened Enquiry', { enquiryName: n });
     return ok();
   } catch (error) {
     return err(error);
@@ -621,6 +704,7 @@ export async function addExpense(data: {
       insert into public.expenses (id, title, amount, date, notes, category)
       values (${uuidv4()}::uuid, ${data.title}, ${data.amount}, ${Date.now()}, ${data.notes}, ${'General'})
     `;
+    await audit('Added Expense', { title: data.title, amount: data.amount });
     return ok();
   } catch (error) {
     return err(error);
@@ -632,7 +716,9 @@ export async function deleteExpense(id: string): Promise<ActionResult> {
   if (auth) return auth;
 
   try {
+    const { n, amount } = await lookup('expenses', id);
     await sql`delete from public.expenses where id = ${id}::uuid`;
+    await audit('Deleted Expense', { title: n, amount });
     return ok();
   } catch (error) {
     return err(error);
@@ -659,6 +745,7 @@ export async function addScheduledExpense(data: {
         ${data.frequency}, ${data.notes}, ${data.next_due_date}, true
       )
     `;
+    await audit('Added Recurring Expense', { title: data.title, amount: data.amount, frequency: data.frequency });
     return ok();
   } catch (error) {
     return err(error);
@@ -670,7 +757,9 @@ export async function deleteScheduledExpense(id: string): Promise<ActionResult> 
   if (auth) return auth;
 
   try {
+    const { n, amount } = await lookup('scheduled_expenses', id);
     await sql`delete from public.scheduled_expenses where id = ${id}::uuid`;
+    await audit('Deleted Recurring Expense', { title: n, amount });
     return ok();
   } catch (error) {
     return err(error);
@@ -697,6 +786,7 @@ export async function createTask(data: {
         ${data.status}, ${data.priority}, ${data.due_date}, ${Date.now()}
       )
     `;
+    await audit('Added Task', { title: data.title, assignee: data.assignee });
     return ok();
   } catch (error) {
     return err(error);
@@ -743,6 +833,8 @@ export async function updateTask(
       `update public.tasks set ${assignments.join(', ')} where id = $${params.length}::uuid`,
       params
     );
+    const { n } = await lookup('tasks', taskId);
+    await audit('Updated Task', { title: n, ...(data.status !== undefined ? { status: data.status } : {}) });
     return ok();
   } catch (error) {
     return err(error);
@@ -762,6 +854,7 @@ export async function addStaffProfile(
       insert into public.staff_profiles (name, avatar_color, role)
       values (${name}, ${avatarColor}, ${role === 'owner' ? 'owner' : 'admin'})
     `;
+    await audit('Added Staff Profile', { profileName: name, role: role === 'owner' ? 'owner' : 'admin' });
     return ok();
   } catch (error) {
     return err(error);
@@ -800,6 +893,7 @@ export async function saveGymSettings(settings: {
         durations = excluded.durations,
         updated_at = now()
     `;
+    await audit('Changed Gym Settings');
     return ok();
   } catch (error) {
     return err(error);
@@ -834,30 +928,10 @@ export async function resetPlansAndBatches(code: string): Promise<ActionResult> 
           updated_at = now()
       where id = 1
     `;
+    await audit('Reset Plans & Batches to Default');
     return ok();
   } catch (error) {
     return err(error);
-  }
-}
-
-export async function logAuditAction(
-  staffName: string,
-  action: string,
-  details?: Record<string, unknown>
-): Promise<void> {
-  // The name comes from the signed session, not the browser, so the log shows
-  // who really did it. `staffName` is kept only for callers' convenience.
-  const session = assertAppSession();
-  void staffName;
-
-  try {
-    await sql`
-      insert into public.audit_log (staff_name, action, details)
-      values (${session.name}, ${action}, ${details ? JSON.stringify(details) : null}::jsonb)
-    `;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error('[audit_log] Failed to write:', message);
   }
 }
 
@@ -896,6 +970,8 @@ export async function endMembership(data: {
     }
 
     await sql.transaction(statements);
+    const { n } = await lookup('members', data.memberId);
+    await audit('Ended Membership', { memberName: n, status: data.status, note: data.note });
     return ok();
   } catch (error) {
     return err(error);
@@ -915,6 +991,8 @@ export async function reactivateMember(memberId: string): Promise<ActionResult> 
         cancellation_date = null
       where id = ${memberId}::uuid
     `;
+    const { n } = await lookup('members', memberId);
+    await audit('Reactivated Member', { memberName: n });
     return ok();
   } catch (error) {
     return err(error);
@@ -931,6 +1009,8 @@ export async function completeReminder(reminderId: string): Promise<ActionResult
       set is_completed = true
       where id = ${reminderId}::uuid
     `;
+    const { n, note } = await lookup('member_reminders', reminderId);
+    await audit('Completed Reminder', { memberName: n, note });
     return ok();
   } catch (error) {
     return err(error);
@@ -953,6 +1033,7 @@ export async function forgetOtherDevices(): Promise<ActionResult> {
     await bumpDeviceTrustVersion();
     const updated = await fetchPinRecord();
     if (updated) setDeviceCookie(updated.trustVersion);
+    await audit('Forgot All Other Devices');
     return ok();
   } catch (error) {
     return err(error);

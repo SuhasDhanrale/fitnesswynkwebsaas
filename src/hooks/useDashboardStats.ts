@@ -8,9 +8,11 @@ import { getTodayMidnight } from '@/lib/dateUtils';
 export type { DashboardStats };
 
 export function useDashboardStats() {
+  // Browser's midnight, so Present Today matches what Attendance wrote.
+  const todayMidnight = getTodayMidnight();
   return useQuery({
-    queryKey: ['dashboard_stats'],
-    queryFn: () => fetchDashboardStats(),
+    queryKey: ['dashboard_stats', todayMidnight],
+    queryFn: () => fetchDashboardStats(todayMidnight),
     staleTime: 30 * 1000,
     refetchInterval: 60 * 1000,
   });

@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, ListChecks, MessageCircle, Phone, RefreshCw } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
+import { useOpenContact } from '@/hooks/useOpenContact';
 import { QualityDot } from '@/components/enquiries/EnquiryPills';
 import { useEnquiries } from '@/hooks/useEnquiries';
 import { useExpiringMembers } from '@/hooks/useDashboardStats';
@@ -51,6 +52,7 @@ const TABS: { id: TabId; label: string; href: string }[] = [
 export const TodayFocus: React.FC<TodayFocusProps> = ({ onOpenEnquiry, onRenewMember }) => {
   const router = useRouter();
   const { showToast } = useToast();
+  const open = useOpenContact();
   const [tab, setTab] = useState<TabId | null>(null);
   const [completing, setCompleting] = useState<string | null>(null);
 
@@ -116,7 +118,6 @@ export const TodayFocus: React.FC<TodayFocusProps> = ({ onOpenEnquiry, onRenewMe
     showToast(`"${task.title}" marked done.`);
   };
 
-  const open = (url: string) => window.open(url, '_blank');
 
   if (isLoading) {
     return (
@@ -194,7 +195,7 @@ export const TodayFocus: React.FC<TodayFocusProps> = ({ onOpenEnquiry, onRenewMe
                         className={`${styles.iconAction} ${styles.whatsapp}`}
                         title={`WhatsApp ${e.name}`}
                         aria-label={`WhatsApp ${e.name}`}
-                        onClick={() => open(buildEnquiryWhatsApp(e.phoneNumber, e.name))}
+                        onClick={() => open(buildEnquiryWhatsApp(e.phoneNumber, e.name), e.phoneNumber)}
                       >
                         <MessageCircle size={16} />
                       </button>
@@ -203,7 +204,7 @@ export const TodayFocus: React.FC<TodayFocusProps> = ({ onOpenEnquiry, onRenewMe
                         className={styles.iconAction}
                         title={`Call ${e.name}`}
                         aria-label={`Call ${e.name}`}
-                        onClick={() => open(buildCallLink(e.phoneNumber))}
+                        onClick={() => open(buildCallLink(e.phoneNumber), e.phoneNumber)}
                       >
                         <Phone size={16} />
                       </button>
@@ -243,7 +244,8 @@ export const TodayFocus: React.FC<TodayFocusProps> = ({ onOpenEnquiry, onRenewMe
                               m.name,
                               daysFromToday(m.expiryDate),
                               expired
-                            )
+                            ),
+                            m.phoneNumber
                           )
                         }
                       >
@@ -254,7 +256,7 @@ export const TodayFocus: React.FC<TodayFocusProps> = ({ onOpenEnquiry, onRenewMe
                         className={styles.iconAction}
                         title={`Call ${m.name}`}
                         aria-label={`Call ${m.name}`}
-                        onClick={() => open(buildCallLink(m.phoneNumber))}
+                        onClick={() => open(buildCallLink(m.phoneNumber), m.phoneNumber)}
                       >
                         <Phone size={16} />
                       </button>

@@ -114,8 +114,8 @@ export default function MembersDirectory() {
     });
   }, [data, searchQuery]);
 
-  // Fetch all members (no filter, no pagination) for the headline counts
-  const { data: allData } = useMembers({ pageSize: 9999 });
+  // Whole live roster (no filters) for the headline counts
+  const { data: allData } = useMembers();
 
   const rangeFromMs = startOfDay(new Date(rangeFrom)).getTime();
   const rangeToMs = endOfDay(new Date(rangeTo)).getTime();

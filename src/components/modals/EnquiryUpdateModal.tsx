@@ -211,7 +211,14 @@ export const EnquiryUpdateModal: React.FC<EnquiryUpdateModalProps> = ({ enquiry,
           label="Enquiry Status"
           options={STATUS_ORDER.map(s => ({ value: s, label: ENQUIRY_STATUS_LABELS[s] }))}
           value={status}
-          onChange={e => setStatus(e.target.value as EnquiryStatus)}
+          onChange={e => {
+            const next = e.target.value as EnquiryStatus;
+            setStatus(next);
+            // Picking a trial stage by hand used to leave "Trial Booked" on No,
+            // so there was no date box and the lead never reached the Trials tile.
+            if (next === 'trial_booked' || next === 'trial_attended') setTrialBooked(true);
+            if (next === 'trial_attended') setTrialAttended(true);
+          }}
           helperText="Booking or attending a trial moves this on its own"
         />
 

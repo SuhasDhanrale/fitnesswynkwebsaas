@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { ChangePinModal } from '@/components/modals/ChangePinModal';
 import { ConfirmResetModal } from '@/components/modals/ConfirmResetModal';
+import { ActivityLog } from '@/components/settings/ActivityLog';
 import { forgetOtherDevices, saveGymSettings } from '@/lib/actions';
 import { DEFAULT_BATCHES, DEFAULT_DURATIONS, DEFAULT_PLANS } from '@/lib/settingsDefaults';
 import styles from './page.module.css';
@@ -225,6 +226,16 @@ export default function Settings() {
         <Button variant="dark" onClick={forgetDevices} disabled={forgettingDevices}>
           {forgettingDevices ? 'Forgetting…' : '📱 Forget all other devices'}
         </Button>
+      </div>
+
+      {/* Activity */}
+      <div className={styles.card}>
+        <h2 className={styles.cardTitle}>Activity</h2>
+        <p className="text-body" style={{ color: 'var(--color-text-secondary)', margin: 0 }}>
+          Every change is recorded under the name of whoever was logged in —
+          members, payments, attendance, enquiries, expenses, tasks and settings.
+        </p>
+        <ActivityLog />
       </div>
 
       {/* Danger Zone */}

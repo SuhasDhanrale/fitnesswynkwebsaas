@@ -7,7 +7,6 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { useSaveLock } from '@/hooks/useSaveLock';
-import { useAuth } from '@/context/AuthContext';
 import { endMembership } from '@/lib/actions';
 import { Member } from '@/types';
 import { useQueryClient } from '@tanstack/react-query';
@@ -28,7 +27,6 @@ const statusOptions: { value: EndStatus; label: string; description: string; col
 
 export const EndMembershipModal: React.FC<EndMembershipModalProps> = ({ isOpen, onClose, member }) => {
   const { showToast } = useToast();
-  const { logAction } = useAuth();
   const queryClient = useQueryClient();
 
   const [selectedStatus, setSelectedStatus] = useState<EndStatus>('cancelled');
@@ -69,9 +67,6 @@ export const EndMembershipModal: React.FC<EndMembershipModalProps> = ({ isOpen, 
       showToast(`Failed: ${result.error}`, 'error');
       return;
     }
-
-    const statusLabel = statusOptions.find(s => s.value === selectedStatus)?.label ?? selectedStatus;
-    logAction('Ended Membership', { memberName: member.name, status: statusLabel });
 
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: ['members'] }),

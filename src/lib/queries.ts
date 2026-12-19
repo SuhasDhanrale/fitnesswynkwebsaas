@@ -62,6 +62,8 @@ interface UseMembersOptions {
   status?: 'All' | 'Active' | 'OnHold' | 'Expired' | 'Cancelled' | 'Inactive' | 'ConsentPending';
   plan?: string;
   page?: number;
+  /** Omit to get every matching member. No screen pages through members, so a
+   *  default cap silently hid the oldest members from Attendance and the list. */
   pageSize?: number;
 }
 
@@ -197,7 +199,7 @@ function mapTask(t: Row): Task {
 export async function fetchMembers(opts: UseMembersOptions = {}): Promise<{ data: Member[]; count: number }> {
   requireSession();
 
-  const { search = '', status = 'All', plan = 'All', page = 0, pageSize = 50 } = opts;
+  const { search = '', status = 'All', plan = 'All', page = 0, pageSize } = opts;
   const where: string[] = [];
   const params: unknown[] = [];
 
@@ -238,10 +240,12 @@ export async function fetchMembers(opts: UseMembersOptions = {}): Promise<{ data
     params
   ) as Row[];
 
-  const dataRows = await sql.query(
-    `select * from public.members ${whereSql} order by created_at desc limit $${params.length + 1} offset $${params.length + 2}`,
-    [...params, pageSize, page * pageSize]
-  ) as Row[];
+  const dataRows = (pageSize === undefined
+    ? await sql.query(`select * from public.members ${whereSql} order by created_at desc`, params)
+    : await sql.query(
+        `select * from public.members ${whereSql} order by created_at desc limit $${params.length + 1} offset $${params.length + 2}`,
+        [...params, pageSize, page * pageSize]
+      )) as Row[];
 
   return { data: dataRows.map(mapMember), count: Number(countRows[0]?.count ?? 0) };
 }
@@ -507,11 +511,35 @@ export async function fetchAttendanceTrend(daysBack: number): Promise<{ date: nu
   return rows.map((row) => ({ date: Number(row.date), count: Number(row.count) }));
 }
 
-export async function fetchDashboardStats(): Promise<DashboardStats> {
+/**
+ * Counted here rather than by the old get_dashboard_stats() database function,
+ * which (a) counted cancelled / inactive / on-hold members as active or expired,
+ * and (b) worked out "today" 5h30m off IST midnight, so Present Today never
+ * matched a single attendance row and always read 0.
+ *
+ * `todayMidnight` comes from the browser, exactly as fetchTodayAttendance does,
+ * so the count lines up with the rows markAttendance writes.
+ */
+export async function fetchDashboardStats(todayMidnight: number): Promise<DashboardStats> {
   requireSession();
 
-  const rows = await sql`select public.get_dashboard_stats() as stats` as Row[];
-  const stats = (rows[0]?.stats || {}) as Row;
+  const now = Date.now();
+  const weekAhead = now + 7 * 86400000;
+  const rows = await sql`
+    select
+      (select count(*)::int from public.members
+        where status = 'active' and expiry_date > ${now})                                   as active_members,
+      (select count(*)::int from public.attendance where date = ${todayMidnight})          as present_today,
+      (select count(*)::int from public.members
+        where status = 'active' and expiry_date > ${now} and expiry_date <= ${weekAhead})   as expiring_soon,
+      (select count(*)::int from public.members
+        where status = 'active' and expiry_date <= ${now})                                  as expired_members,
+      (select coalesce(sum(amount), 0)::bigint from public.payments
+        where timestamp >= (extract(epoch from date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata') * 1000)::bigint
+          and timestamp <  (extract(epoch from (date_trunc('month', now() at time zone 'Asia/Kolkata') + interval '1 month') at time zone 'Asia/Kolkata') * 1000)::bigint
+      )                                                                                     as monthly_collection
+  ` as Row[];
+  const stats = (rows[0] || {}) as Row;
   return {
     active_members: Number(stats.active_members || 0),
     present_today: Number(stats.present_today || 0),
@@ -554,8 +582,17 @@ export async function fetchFinanceSummary(daysBack: number): Promise<FinanceSumm
 export async function fetchMemberRetention(): Promise<{ active: number; expired: number }> {
   requireSession();
 
-  const rows = await sql`select public.get_member_retention() as retention` as Row[];
-  const retention = (rows[0]?.retention || {}) as Row;
+  // Live roster only, like the Members page. The old get_member_retention()
+  // function counted every cancelled / inactive / on-hold member as "expired".
+  const now = Date.now();
+  const rows = await sql`
+    select
+      count(*) filter (where expiry_date >  ${now})::int as active,
+      count(*) filter (where expiry_date <= ${now})::int as expired
+    from public.members
+    where status = 'active'
+  ` as Row[];
+  const retention = (rows[0] || {}) as Row;
   return {
     active: Number(retention.active || 0),
     expired: Number(retention.expired || 0),
@@ -565,10 +602,13 @@ export async function fetchMemberRetention(): Promise<{ active: number; expired:
 export async function fetchPlanDistribution(): Promise<{ name: string; value: number }[]> {
   requireSession();
 
+  // Who is on which plan right now — ended and lapsed memberships left out.
   const rows = await sql`
     select plan_name as name, count(*)::int as value
     from public.members
     where btrim(plan_name) <> ''
+      and status = 'active'
+      and expiry_date > ${Date.now()}
     group by plan_name
     order by value desc
   ` as Row[];
@@ -810,4 +850,43 @@ export async function fetchConsentPendingCount(): Promise<number> {
   ` as Row[];
 
   return Number(rows[0]?.count ?? 0);
+}
+
+export interface ActivityEntry {
+  id: number;
+  staffName: string;
+  action: string;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+/**
+ * Who changed what, newest first. Owners only — the entries carry amounts.
+ * `staffName` narrows it to one person; `before` pages back by id.
+ */
+export async function fetchActivityLog(
+  opts: { staffName?: string | null; before?: number | null; limit?: number } = {}
+): Promise<ActivityEntry[]> {
+  requireOwner();
+
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  const staffName = opts.staffName || null;
+  const before = opts.before ?? null;
+
+  const rows = await sql`
+    select id, staff_name, action, details, created_at
+    from public.audit_log
+    where (${staffName}::text is null or staff_name = ${staffName})
+      and (${before}::bigint is null or id < ${before})
+    order by id desc
+    limit ${limit}
+  ` as Row[];
+
+  return rows.map((row) => ({
+    id: Number(row.id),
+    staffName: String(row.staff_name ?? ''),
+    action: String(row.action ?? ''),
+    details: (row.details as Record<string, unknown> | null) ?? null,
+    createdAt: new Date(row.created_at as string).toISOString(),
+  }));
 }

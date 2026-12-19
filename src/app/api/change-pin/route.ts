@@ -16,8 +16,9 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   // Owners only: PINs are the keys to the money.
+  let session;
   try {
-    assertOwner();
+    session = assertOwner();
   } catch {
     return NextResponse.json({ ok: false, error: 'Only an owner can change PINs' }, { status: 403 });
   }
@@ -84,6 +85,16 @@ export async function POST(req: NextRequest) {
       await sql`update public.app_pin set admin_pin = ${newHashedPin} where id = 1`;
     }
     await clearAttempts(bucket);
+
+    // Who changed it — never the PIN itself.
+    try {
+      await sql`
+        insert into public.audit_log (staff_name, action, details)
+        values (${session.name}, ${target === 'owner' ? 'Changed Owner PIN' : 'Changed Admin PIN'}, null)
+      `;
+    } catch (logError) {
+      console.error('[audit_log] Failed to write:', logError instanceof Error ? logError.message : logError);
+    }
 
     // Changing the PIN does not un-trust devices on its own — routine PIN
     // rotation shouldn't cost every device its recognition. Opt in when the old
