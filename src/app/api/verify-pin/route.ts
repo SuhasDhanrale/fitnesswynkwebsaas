@@ -4,20 +4,40 @@ import {
   bucketFor,
   clearAttempts,
   consumeAttempt,
+  fetchLoginProfile,
   fetchPinRecord,
+  hashForRole,
   isDeviceTrusted,
   progressiveDelay,
 } from '@/lib/pinGuard';
-import { setDeviceCookie, setSessionCookie } from '@/lib/session';
+import { getAppSession, setDeviceCookie, setSessionCookie, type StaffRole } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    const { pin } = await req.json();
+    const { pin, profileId, purpose } = await req.json();
 
     if (!pin || typeof pin !== 'string' || !/^\d{4}$/.test(pin)) {
       return NextResponse.json({ ok: false, error: 'Invalid PIN format' }, { status: 400 });
+    }
+
+    // Three uses:
+    //  - a profile login: the profile's role decides which PIN it must match;
+    //  - purpose 'owner': the owner PIN alone, used by "Add Profile" on the
+    //    picker. It grants an owner session with no profile behind it, which
+    //    the picker ends as soon as the profile has been added;
+    //  - purpose 'confirm': re-check the PIN of whoever is ALREADY logged in
+    //    (before deleting a member, correcting a payment, changing a PIN). It
+    //    never changes who is logged in.
+    const ownerCheck = purpose === 'owner';
+    const confirmCheck = purpose === 'confirm';
+    const current = confirmCheck ? getAppSession() : null;
+    if (confirmCheck && !current) {
+      return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!ownerCheck && !confirmCheck && !(Number.isInteger(profileId) && profileId > 0)) {
+      return NextResponse.json({ ok: false, error: 'Choose a profile' }, { status: 400 });
     }
 
     const record = await fetchPinRecord();
@@ -52,7 +72,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const correct = await bcrypt.compare(pin, record.hash);
+    const loginCheck = !ownerCheck && !confirmCheck;
+    const profile = loginCheck ? await fetchLoginProfile(profileId) : null;
+    if (loginCheck && !profile) {
+      return NextResponse.json({ ok: false, error: 'Profile not found' }, { status: 404 });
+    }
+
+    const role: StaffRole = current ? current.role : profile ? profile.role : 'owner';
+    const expectedHash = hashForRole(record, role);
+    // No admin PIN set yet means admin profiles stay locked — fail closed.
+    const correct = expectedHash ? await bcrypt.compare(pin, expectedHash) : false;
 
     if (!correct) {
       await progressiveDelay(attempt.count);
@@ -63,13 +92,16 @@ export async function POST(req: NextRequest) {
     }
 
     await clearAttempts(bucket);
-    setSessionCookie();
+    const name = current ? current.name : profile ? profile.name : 'Owner';
+    if (!confirmCheck) {
+      setSessionCookie({ role, profileId: profile ? profile.id : 0, name });
+    }
     // Refresh the 90-day window on every success, so a device in daily use
     // never falls back to the unknown-device budget.
     setDeviceCookie(record.trustVersion);
 
     return NextResponse.json(
-      { ok: true },
+      { ok: true, role, name },
       { headers: { 'X-RateLimit-Remaining': String(attempt.max) } }
     );
   } catch (error) {

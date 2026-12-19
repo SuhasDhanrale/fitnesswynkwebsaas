@@ -12,6 +12,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { AddMemberModal } from '@/components/modals/AddMemberModal';
 import { AddEnquiryModal } from '@/components/modals/AddEnquiryModal';
 import { LogPaymentModal } from '@/components/modals/LogPaymentModal';
+import { AddExpenseModal } from '@/components/modals/AddExpenseModal';
+import { useAuth } from '@/context/AuthContext';
 import { MemberDetailDrawer } from '@/components/modals/MemberDetailDrawer';
 import { RenewMemberModal } from '@/components/modals/RenewMemberModal';
 import { EnquiryUpdateModal } from '@/components/modals/EnquiryUpdateModal';
@@ -36,6 +38,10 @@ export default function Dashboard() {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [updatingEnquiry, setUpdatingEnquiry] = useState<Enquiry | null>(null);
   const [renewMember, setRenewMember] = useState<Member | null>(null);
+  const [addExpenseOpen, setAddExpenseOpen] = useState(false);
+  // Admins (front desk) never see what the gym earns: no collection card, no
+  // rupee totals, no payment ledger. The server withholds them as well.
+  const { isOwner } = useAuth();
 
   const { data: stats, isLoading: statsLoading, isError: statsError, refetch } = useDashboardStats();
   const trends = useDashboardTrends(stats?.present_today);
@@ -74,7 +80,7 @@ export default function Dashboard() {
           </div>
         ) : statsLoading ? (
           <div className={styles.statsGrid}>
-            {[1, 2, 3, 4].map(i => <Skeleton key={i} height="86px" borderRadius="12px" />)}
+            {(isOwner ? [1, 2, 3, 4] : [1, 2, 3]).map(i => <Skeleton key={i} height="86px" borderRadius="12px" />)}
           </div>
         ) : (
           <div className={styles.statsGrid}>
@@ -103,16 +109,18 @@ export default function Dashboard() {
               bgColor="var(--color-warning-bg)"
               onClick={() => router.push('/renewals')}
             />
-            <StatCard
-              compact
-              label="This Month Collection"
-              value={rupees(stats?.monthly_collection ?? 0)}
-              icon="Wallet"
-              bgColor="var(--color-primary-light)"
-              trend={trends.collection?.label}
-              trendDirection={trends.collection?.direction}
-              onClick={() => router.push('/finances')}
-            />
+            {isOwner && (
+              <StatCard
+                compact
+                label="This Month Collection"
+                value={rupees(stats?.monthly_collection ?? 0)}
+                icon="Wallet"
+                bgColor="var(--color-primary-light)"
+                trend={trends.collection?.label}
+                trendDirection={trends.collection?.direction}
+                onClick={() => router.push('/finances')}
+              />
+            )}
           </div>
         )}
 
@@ -121,6 +129,7 @@ export default function Dashboard() {
         <BirthdayCard onSelectMember={setSelectedMemberId} />
 
         <div className={styles.columns}>
+          {isOwner && (
           <div className={styles.sectionCard}>
             <div className={styles.sectionHead}>
               <h3 className={styles.sectionTitle}>Recent Payments</h3>
@@ -166,6 +175,7 @@ export default function Dashboard() {
               </>
             )}
           </div>
+          )}
 
           <div className={styles.sectionCard}>
             <h3 className={styles.sectionTitle}>Quick Add</h3>
@@ -180,6 +190,9 @@ export default function Dashboard() {
               <Button variant="ghost" icon="PhoneCall" fullWidth onClick={() => setAddEnquiryOpen(true)}>
                 New Enquiry
               </Button>
+              <Button variant="ghost" icon="Receipt" fullWidth onClick={() => setAddExpenseOpen(true)}>
+                Add Expense
+              </Button>
             </div>
           </div>
         </div>
@@ -188,6 +201,7 @@ export default function Dashboard() {
       <AddMemberModal isOpen={addMemberOpen} onClose={() => setAddMemberOpen(false)} />
       <AddEnquiryModal isOpen={addEnquiryOpen} onClose={() => setAddEnquiryOpen(false)} />
       <LogPaymentModal isOpen={logPaymentOpen} onClose={() => setLogPaymentOpen(false)} />
+      <AddExpenseModal isOpen={addExpenseOpen} onClose={() => setAddExpenseOpen(false)} />
       <EnquiryUpdateModal enquiry={updatingEnquiry} onClose={() => setUpdatingEnquiry(null)} />
       {renewMember && (
         <RenewMemberModal isOpen onClose={() => setRenewMember(null)} member={renewMember} />

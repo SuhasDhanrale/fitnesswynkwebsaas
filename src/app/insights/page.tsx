@@ -1,5 +1,6 @@
 'use client';
 
+import { useAuth } from '@/context/AuthContext';
 import React, { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -46,6 +47,7 @@ function usePlanDistribution() {
 }
 
 export default function InsightsDashboard() {
+  const { isOwner } = useAuth();
   const [timeframe, setTimeframe] = useState<number>(90);
 
   const { data: financeSummary, isLoading: financeLoading } = useFinanceSummary(timeframe);
@@ -73,7 +75,8 @@ export default function InsightsDashboard() {
     }));
   }, [attendanceTrend]);
 
-  const isLoading = financeLoading || retentionLoading || attendanceLoading || plansLoading;
+  // financeLoading stays false for admins: the query never runs for them.
+  const isLoading = (isOwner && financeLoading) || retentionLoading || attendanceLoading || plansLoading;
 
   if (isLoading) {
     return (
@@ -108,7 +111,8 @@ export default function InsightsDashboard() {
       </div>
 
       <div className={styles.grid}>
-        {/* Financial Overview */}
+        {/* Financial Overview — owners only */}
+        {isOwner && (
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
@@ -143,6 +147,8 @@ export default function InsightsDashboard() {
             </ChartResponsiveContainer>
           </div>
         </div>
+
+        )}
 
         {/* Member Retention */}
         <div className={styles.card}>

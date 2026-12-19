@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
 import { Command } from 'cmdk';
 import { Search, Home, Users, CheckSquare, Wallet, LineChart, User } from 'lucide-react';
@@ -12,6 +13,7 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const { data: members = [] } = useMembersList();
+  const { isOwner } = useAuth();
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,9 +64,11 @@ export function CommandPalette() {
                 <Command.Item className={styles.item} onSelect={() => runCommand(() => router.push('/insights'))}>
                   <LineChart className={styles.itemIcon} size={16} /> Insights
                 </Command.Item>
-                <Command.Item className={styles.item} onSelect={() => runCommand(() => router.push('/finances'))}>
-                  <Wallet className={styles.itemIcon} size={16} /> Finances
-                </Command.Item>
+                {isOwner && (
+                  <Command.Item className={styles.item} onSelect={() => runCommand(() => router.push('/finances'))}>
+                    <Wallet className={styles.itemIcon} size={16} /> Finances
+                  </Command.Item>
+                )}
                 <Command.Item className={styles.item} onSelect={() => runCommand(() => router.push('/attendance'))}>
                   <CheckSquare className={styles.itemIcon} size={16} /> Attendance
                 </Command.Item>

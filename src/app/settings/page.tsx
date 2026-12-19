@@ -23,6 +23,7 @@ export default function Settings() {
   const [enableSmartEntry, setEnableSmartEntry] = useState(state.settings.enableSmartEntry);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [changePinOpen, setChangePinOpen] = useState(false);
+  const [changeAdminPinOpen, setChangeAdminPinOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [forgettingDevices, setForgettingDevices] = useState(false);
 
@@ -203,9 +204,15 @@ export default function Settings() {
       <div className={styles.card}>
         <h2 className={styles.cardTitle}>Security</h2>
         <p className="text-body" style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }}>
-          Manage the shared PIN used to log in to Guddy.
+          Owners and admins log in with different PINs. The owner PIN opens
+          everything, including earnings and expenses. The admin PIN is for the
+          front desk and never shows what the gym earns. Both are changed with
+          the owner PIN.
         </p>
-        <Button variant="dark" onClick={() => setChangePinOpen(true)}>🔒 Change PIN</Button>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+          <Button variant="dark" onClick={() => setChangePinOpen(true)}>🔒 Change Owner PIN</Button>
+          <Button variant="dark" onClick={() => setChangeAdminPinOpen(true)}>🔑 Change Admin PIN</Button>
+        </div>
 
         <p className="text-body" style={{ color: 'var(--color-text-secondary)', margin: '24px 0 16px' }}>
           Devices that have logged in before are remembered for 90 days. If a phone
@@ -231,7 +238,8 @@ export default function Settings() {
       {/* Version Footer */}
       <p className={styles.version}>FitnessWynk Admin v1.0.0</p>
 
-      <ChangePinModal isOpen={changePinOpen} onClose={() => setChangePinOpen(false)} />
+      <ChangePinModal isOpen={changePinOpen} onClose={() => setChangePinOpen(false)} target="owner" />
+      <ChangePinModal isOpen={changeAdminPinOpen} onClose={() => setChangeAdminPinOpen(false)} target="admin" />
 
       <ConfirmResetModal
         isOpen={resetOpen}

@@ -3,13 +3,14 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { addStaffProfile } from '@/lib/actions';
 import { fetchStaffProfiles } from '@/lib/queries';
-import { useAuth } from '@/context/AuthContext';
+import { useAuth, type StaffRole } from '@/context/AuthContext';
 import styles from './ProfilePicker.module.css';
 
 interface StaffProfile {
   id: number;
   name: string;
   avatar_color: string;
+  role: StaffRole;
 }
 
 type Screen = 'profiles' | 'pin' | 'add-profile-pin' | 'add-profile-name';
@@ -23,6 +24,7 @@ export function ProfilePicker() {
   const [error, setError] = useState('');
   const [shake, setShake] = useState(false);
   const [newName, setNewName] = useState('');
+  const [newRole, setNewRole] = useState<StaffRole>('admin');
   const [loading, setLoading] = useState(true);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -59,14 +61,28 @@ export function ProfilePicker() {
     setLoading(false);
   }
 
-  async function verifyPin(enteredPin: string): Promise<boolean> {
-    const res = await fetch('/api/verify-pin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: enteredPin }),
-    });
-    const json = await res.json();
-    return json.ok === true;
+  /**
+   * A profile login checks the PIN for that profile's role (owner or admin).
+   * Adding a profile needs the OWNER PIN — admins cannot create logins.
+   */
+  async function verifyPin(
+    enteredPin: string
+  ): Promise<{ ok: boolean; role?: StaffRole; name?: string; error?: string }> {
+    const body =
+      screen === 'add-profile-pin'
+        ? { pin: enteredPin, purpose: 'owner' }
+        : { pin: enteredPin, profileId: selectedProfile?.id };
+    try {
+      const res = await fetch('/api/verify-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      return { ok: json.ok === true, role: json.role, name: json.name, error: json.error };
+    } catch {
+      return { ok: false, error: 'Could not reach the server' };
+    }
   }
 
   function handleProfileClick(profile: StaffProfile) {
@@ -90,18 +106,19 @@ export function ProfilePicker() {
     setError('');
 
     if (newPin.length === 4) {
-      const correct = await verifyPin(newPin);
-      if (correct) {
+      const result = await verifyPin(newPin);
+      if (result.ok) {
         if (screen === 'pin' && selectedProfile) {
-          login(selectedProfile.name);
+          login(result.name ?? selectedProfile.name, result.role ?? selectedProfile.role);
         } else if (screen === 'add-profile-pin') {
           setPin('');
+          setNewRole('admin');
           setScreen('add-profile-name');
         }
       } else {
         triggerShake();
         setPin('');
-        setError('Incorrect PIN');
+        setError(result.error ?? 'Incorrect PIN');
       }
     }
   }
@@ -121,13 +138,23 @@ export function ProfilePicker() {
     if (!trimmed) return;
     const colors = ['#FFDE21', '#333333', '#4CAF50', '#7C3AED'];
     const color = colors[profiles.length % colors.length];
-    await addStaffProfile(trimmed, color);
+    const result = await addStaffProfile(trimmed, color, newRole);
+    // The owner PIN opened a short owner session just for this — close it, so
+    // the picker never leaves a logged-in owner behind on the front desk.
+    await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
     await fetchProfiles();
     setNewName('');
     setScreen('profiles');
   }
 
   function goBack() {
+    if (screen === 'add-profile-name') {
+      fetch('/api/logout', { method: 'POST' }).catch(() => {});
+    }
     setScreen('profiles');
     setPin('');
     setError('');
@@ -189,7 +216,7 @@ export function ProfilePicker() {
             </div>
           )}
           <h2 className={styles.heading}>
-            {screen === 'pin' ? `Hi, ${selectedProfile?.name}` : 'Enter PIN to add profile'}
+            {screen === 'pin' ? `Hi, ${selectedProfile?.name}` : 'Enter the owner PIN to add a profile'}
           </h2>
           <p className={styles.subheading}>Enter your 4-digit PIN</p>
 
@@ -232,6 +259,22 @@ export function ProfilePicker() {
             onKeyDown={e => e.key === 'Enter' && handleAddProfile()}
             maxLength={20}
           />
+          <div className={styles.roleToggle} role="radiogroup" aria-label="Role">
+            {(['admin', 'owner'] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                role="radio"
+                aria-checked={newRole === r}
+                className={`${styles.roleOption} ${newRole === r ? styles.roleOptionActive : ''}`}
+                onClick={() => setNewRole(r)}
+              >
+                <strong>{r === 'admin' ? 'Admin' : 'Owner'}</strong>
+                <span>{r === 'admin' ? 'Front desk · admin PIN · no earnings' : 'Full access · owner PIN'}</span>
+              </button>
+            ))}
+          </div>
+          {error && <p className={styles.errorText}>{error}</p>}
           <button
             className={styles.confirmBtn}
             onClick={handleAddProfile}

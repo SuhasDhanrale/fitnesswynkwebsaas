@@ -2,7 +2,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { sql } from './db';
-import { assertAppSession, setDeviceCookie } from './session';
+import { assertAppSession, assertOwner, setDeviceCookie } from './session';
 import { bumpDeviceTrustVersion, fetchPinRecord } from './pinGuard';
 import { verifyResetCode } from './resetGuard';
 import { DEFAULT_BATCHES, DEFAULT_DURATIONS, DEFAULT_PLANS } from './settingsDefaults';
@@ -26,6 +26,17 @@ function requireSession(): ActionResult | null {
     return null;
   } catch {
     return { error: 'Unauthorized' };
+  }
+}
+
+/** Owner-only actions: money corrections, deletions, settings, staff, devices. */
+function requireOwner(): ActionResult | null {
+  try {
+    assertOwner();
+    return null;
+  } catch (error) {
+    const forbidden = error instanceof Error && error.message === 'Forbidden';
+    return { error: forbidden ? 'Only an owner can do this.' : 'Unauthorized' };
   }
 }
 
@@ -157,7 +168,7 @@ export async function setConsentForm(memberId: string, signed: boolean): Promise
 }
 
 export async function deleteMember(memberId: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = requireOwner();
   if (auth) return auth;
 
   try {
@@ -267,7 +278,7 @@ export async function correctPaymentAmount(
   newAmount: number,
   reason: string
 ): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = requireOwner();
   if (auth) return auth;
 
   try {
@@ -586,7 +597,7 @@ export async function addExpense(data: {
 }
 
 export async function deleteExpense(id: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = requireOwner();
   if (auth) return auth;
 
   try {
@@ -605,7 +616,7 @@ export async function addScheduledExpense(data: {
   notes: string;
   next_due_date: number;
 }): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = requireOwner();
   if (auth) return auth;
 
   try {
@@ -624,7 +635,7 @@ export async function addScheduledExpense(data: {
 }
 
 export async function deleteScheduledExpense(id: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = requireOwner();
   if (auth) return auth;
 
   try {
@@ -707,14 +718,18 @@ export async function updateTask(
   }
 }
 
-export async function addStaffProfile(name: string, avatarColor: string): Promise<ActionResult> {
-  const auth = requireSession();
+export async function addStaffProfile(
+  name: string,
+  avatarColor: string,
+  role: 'owner' | 'admin' = 'admin'
+): Promise<ActionResult> {
+  const auth = requireOwner();
   if (auth) return auth;
 
   try {
     await sql`
-      insert into public.staff_profiles (name, avatar_color)
-      values (${name}, ${avatarColor})
+      insert into public.staff_profiles (name, avatar_color, role)
+      values (${name}, ${avatarColor}, ${role === 'owner' ? 'owner' : 'admin'})
     `;
     return ok();
   } catch (error) {
@@ -731,7 +746,7 @@ export async function saveGymSettings(settings: {
   batches: string[];
   durations: string[];
 }): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = requireOwner();
   if (auth) return auth;
 
   try {
@@ -773,7 +788,7 @@ export async function saveGymSettings(settings: {
  * dropdowns" should never quietly clear the payment details.
  */
 export async function resetPlansAndBatches(code: string): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = requireOwner();
   if (auth) return auth;
 
   const guard = await verifyResetCode(code);
@@ -799,12 +814,15 @@ export async function logAuditAction(
   action: string,
   details?: Record<string, unknown>
 ): Promise<void> {
-  assertAppSession();
+  // The name comes from the signed session, not the browser, so the log shows
+  // who really did it. `staffName` is kept only for callers' convenience.
+  const session = assertAppSession();
+  void staffName;
 
   try {
     await sql`
       insert into public.audit_log (staff_name, action, details)
-      values (${staffName}, ${action}, ${details ? JSON.stringify(details) : null}::jsonb)
+      values (${session.name}, ${action}, ${details ? JSON.stringify(details) : null}::jsonb)
     `;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -897,7 +915,7 @@ export async function completeReminder(reminderId: string): Promise<ActionResult
  * Every other device must enter the PIN again to be recognised.
  */
 export async function forgetOtherDevices(): Promise<ActionResult> {
-  const auth = requireSession();
+  const auth = requireOwner();
   if (auth) return auth;
 
   try {

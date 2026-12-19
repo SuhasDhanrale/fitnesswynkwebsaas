@@ -10,19 +10,23 @@ import {
   progressiveDelay,
 } from '@/lib/pinGuard';
 import { sql } from '@/lib/db';
-import { assertAppSession, setDeviceCookie } from '@/lib/session';
+import { assertOwner, setDeviceCookie } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  // Owners only: PINs are the keys to the money.
   try {
-    assertAppSession();
+    assertOwner();
   } catch {
-    return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({ ok: false, error: 'Only an owner can change PINs' }, { status: 403 });
   }
 
   try {
-    const { currentPin, newPin, forgetDevices } = await req.json();
+    // `target` picks which PIN changes. Either way `currentPin` is the OWNER
+    // PIN — an admin PIN is never enough to change anything.
+    const { currentPin, newPin, forgetDevices, target: rawTarget } = await req.json();
+    const target: 'owner' | 'admin' = rawTarget === 'admin' ? 'admin' : 'owner';
 
     if (
       !currentPin || typeof currentPin !== 'string' || !/^\d{4}$/.test(currentPin) ||
@@ -58,13 +62,27 @@ export async function POST(req: NextRequest) {
     if (!isValid) {
       await progressiveDelay(attempt.count);
       return NextResponse.json(
-        { ok: false, error: 'Current PIN is incorrect' },
+        { ok: false, error: 'Owner PIN is incorrect' },
         { headers: { 'X-RateLimit-Remaining': String(attempt.remaining) } }
       );
     }
 
+    // The two PINs must differ, or an admin would get into the owner profiles.
+    const otherHash = target === 'owner' ? record.adminHash : record.hash;
+    if (otherHash && (await bcrypt.compare(newPin, otherHash))) {
+      await clearAttempts(bucket);
+      return NextResponse.json({
+        ok: false,
+        error: 'The owner PIN and the admin PIN must be different',
+      });
+    }
+
     const newHashedPin = await bcrypt.hash(newPin, 10);
-    await sql`update public.app_pin set pin = ${newHashedPin} where id = 1`;
+    if (target === 'owner') {
+      await sql`update public.app_pin set pin = ${newHashedPin} where id = 1`;
+    } else {
+      await sql`update public.app_pin set admin_pin = ${newHashedPin} where id = 1`;
+    }
     await clearAttempts(bucket);
 
     // Changing the PIN does not un-trust devices on its own — routine PIN

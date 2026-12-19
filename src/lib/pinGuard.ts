@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { sql } from './db';
-import { readDeviceTrustVersion } from './session';
+import { readDeviceTrustVersion, type StaffRole } from './session';
 
 /**
  * PIN door policy.
@@ -48,8 +48,17 @@ export interface PinAttemptState {
 }
 
 export interface PinRecord {
+  /** Owner PIN (bcrypt). */
   hash: string;
+  /** Admin PIN (bcrypt), or null until an owner sets one — admins cannot log in then. */
+  adminHash: string | null;
   trustVersion: number;
+}
+
+export interface StaffLoginProfile {
+  id: number;
+  name: string;
+  role: StaffRole;
 }
 
 /**
@@ -58,7 +67,7 @@ export interface PinRecord {
  */
 export async function fetchPinRecord(): Promise<PinRecord | null> {
   const rows = await sql`
-    select pin, device_trust_version
+    select pin, admin_pin, device_trust_version
     from public.app_pin
     where id = 1
     limit 1
@@ -68,7 +77,29 @@ export async function fetchPinRecord(): Promise<PinRecord | null> {
 
   return {
     hash: row.pin as string,
+    adminHash: (row.admin_pin as string | null) ?? null,
     trustVersion: Number(row.device_trust_version ?? 1),
+  };
+}
+
+/** The PIN hash a given role logs in with. */
+export function hashForRole(record: PinRecord, role: StaffRole): string | null {
+  return role === 'owner' ? record.hash : record.adminHash;
+}
+
+export async function fetchLoginProfile(profileId: number): Promise<StaffLoginProfile | null> {
+  const rows = await sql`
+    select id, name, role
+    from public.staff_profiles
+    where id = ${profileId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    name: String(row.name),
+    role: row.role === 'admin' ? 'admin' : 'owner',
   };
 }
 

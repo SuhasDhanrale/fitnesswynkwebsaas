@@ -9,6 +9,11 @@ import { ProfilePicker } from '@/components/auth/ProfilePicker';
 import { CommandPalette } from '@/components/ui/CommandPalette';
 import styles from './AppShell.module.css';
 import { usePathname } from 'next/navigation';
+import { Lock } from 'lucide-react';
+
+// Pages an admin cannot open. The server refuses their data anyway; this keeps
+// the page from even trying, so an admin sees a clear message, not errors.
+const OWNER_ONLY_PATHS = ['/finances', '/settings'];
 
 const pageTitles: Record<string, string> = {
   '/':           'Dashboard',
@@ -33,7 +38,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, actions }) => {
   const pathname = usePathname();
   const [activePath, setActivePath] = useState(pathname);
   const { state } = useApp();
-  const { currentUser, logout } = useAuth();
+  const { currentUser, isOwner, logout } = useAuth();
 
   useEffect(() => {
     setActivePath(pathname);
@@ -65,7 +70,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children, actions }) => {
           currentUser={currentUser}
           onSwitchUser={logout}
         />
-        <main className={styles.content}>{children}</main>
+        <main className={styles.content}>
+          {!isOwner && OWNER_ONLY_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? (
+            <div className={styles.ownerOnly}>
+              <Lock size={28} aria-hidden />
+              <h2>Owners only</h2>
+              <p>This page is available to the gym owners. Log in with an owner profile to open it.</p>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
       </div>
     </div>
   );

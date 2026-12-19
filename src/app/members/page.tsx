@@ -1,5 +1,6 @@
 'use client';
 
+import { useAuth } from '@/context/AuthContext';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UserX, Search, ArrowRight, X } from 'lucide-react';
@@ -59,6 +60,7 @@ const BirthdayFlag: React.FC<{ day: number | null; month: number | null }> = ({ 
 const iso = (d: Date) => format(d, 'yyyy-MM-dd');
 
 export default function MembersDirectory() {
+  const { isOwner } = useAuth();
   const { state } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
@@ -235,12 +237,14 @@ export default function MembersDirectory() {
             <span className={styles.statValue}>{rangeIsValid ? (activityStats?.newMembers ?? '—') : '—'}</span>
           </div>
 
-          <div className={styles.statTile}>
-            <span className={styles.statLabel}>Collected</span>
-            <span className={styles.statValue}>
-              {rangeIsValid && activityStats ? `₹${activityStats.paymentTotal.toLocaleString('en-IN')}` : '—'}
-            </span>
-          </div>
+          {isOwner && (
+            <div className={styles.statTile}>
+              <span className={styles.statLabel}>Collected</span>
+              <span className={styles.statValue}>
+                {rangeIsValid && activityStats ? `₹${activityStats.paymentTotal.toLocaleString('en-IN')}` : '—'}
+              </span>
+            </div>
+          )}
 
           <div className={styles.rangeControl}>
             <input

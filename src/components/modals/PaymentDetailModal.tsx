@@ -9,6 +9,7 @@ import { Payment } from '@/types';
 import { useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { correctPaymentAmount } from '@/lib/actions';
+import { useAuth } from '@/context/AuthContext';
 import { queryClient } from '@/lib/queryClient';
 
 interface PaymentDetailModalProps {
@@ -19,6 +20,7 @@ interface PaymentDetailModalProps {
 
 export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, onClose, payment }) => {
   const { showToast } = useToast();
+  const { isOwner } = useAuth();
   const [mode, setMode] = useState<'VIEW' | 'PIN' | 'EDIT'>('VIEW');
   const [pin, setPin] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
@@ -48,9 +50,12 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
       const res = await fetch('/api/verify-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ pin, purpose: 'confirm' }),
       });
-      if (res.ok) {
+      // `res.ok` is only "the server answered" — a wrong PIN also answers 200.
+      // The verdict is in the body; checking res.ok let any PIN through.
+      const json = await res.json().catch(() => ({}));
+      if (json.ok === true) {
         setMode('EDIT');
       } else {
         showToast('Incorrect PIN');
@@ -104,13 +109,14 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
     <Modal 
       isOpen={isOpen} 
       onClose={onClose} 
-      title={mode === 'VIEW' ? "Payment Details" : mode === 'PIN' ? "Admin Verification" : "Correct Amount"} 
+      title={mode === 'VIEW' ? "Payment Details" : mode === 'PIN' ? "Owner Verification" : "Correct Amount"} 
       footer={
         <>
           <Button variant="ghost" onClick={() => mode === 'VIEW' ? onClose() : setMode('VIEW')}>
             {mode === 'VIEW' ? 'Close' : 'Cancel'}
           </Button>
-          {mode === 'VIEW' && (
+          {/* Only owners may change a saved amount — the server enforces it too. */}
+          {mode === 'VIEW' && isOwner && (
             <Button variant="danger" onClick={() => setMode('PIN')}>Correct Amount</Button>
           )}
           {mode === 'PIN' && (
@@ -151,12 +157,12 @@ export const PaymentDetailModal: React.FC<PaymentDetailModalProps> = ({ isOpen, 
       {mode === 'PIN' && (
         <div style={{ padding: '20px 0', display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center' }}>
           <p style={{ textAlign: 'center', color: 'var(--color-text-secondary)' }}>
-            Please enter the admin PIN to authorize correcting this payment amount.
+            Please enter the owner PIN to authorize correcting this payment amount.
           </p>
           <div style={{ maxWidth: '200px', width: '100%' }}>
             <Input 
               type="password" 
-              label="Admin PIN" 
+              label="Owner PIN" 
               maxLength={4} 
               value={pin} 
               onChange={e => setPin(e.target.value.replace(/\D/g, ''))} 

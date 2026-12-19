@@ -6,11 +6,13 @@ import styles from './ChangePinModal.module.css';
 interface ChangePinModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Which PIN to change. Both are authorised with the OWNER PIN. */
+  target?: 'owner' | 'admin';
 }
 
 type Step = 'current' | 'new' | 'confirm';
 
-export function ChangePinModal({ isOpen, onClose }: ChangePinModalProps) {
+export function ChangePinModal({ isOpen, onClose, target = 'owner' }: ChangePinModalProps) {
   const [step, setStep] = useState<Step>('current');
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -41,7 +43,8 @@ export function ChangePinModal({ isOpen, onClose }: ChangePinModalProps) {
         const res = await fetch('/api/verify-pin', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: updated }),
+          // Re-check the logged-in owner's PIN without switching user.
+          body: JSON.stringify({ pin: updated, purpose: 'confirm' }),
         });
         const json = await res.json();
         if (json.ok) {
@@ -58,7 +61,7 @@ export function ChangePinModal({ isOpen, onClose }: ChangePinModalProps) {
           const res = await fetch('/api/change-pin', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ currentPin, newPin }),
+            body: JSON.stringify({ currentPin, newPin, target }),
           });
           const json = await res.json();
           if (json.ok) {
@@ -110,9 +113,9 @@ export function ChangePinModal({ isOpen, onClose }: ChangePinModalProps) {
   if (!isOpen) return null;
 
   const stepLabels: Record<Step, string> = {
-    current: 'Enter current PIN',
-    new: 'Enter new PIN',
-    confirm: 'Confirm new PIN',
+    current: 'Enter the owner PIN',
+    new: target === 'admin' ? 'Enter new admin PIN' : 'Enter new owner PIN',
+    confirm: target === 'admin' ? 'Confirm new admin PIN' : 'Confirm new owner PIN',
   };
 
   const NUMPAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
@@ -129,7 +132,7 @@ export function ChangePinModal({ isOpen, onClose }: ChangePinModalProps) {
           </div>
         ) : (
           <>
-            <h2 className={styles.title}>Change PIN</h2>
+            <h2 className={styles.title}>{target === 'admin' ? 'Change Admin PIN' : 'Change Owner PIN'}</h2>
 
             <div className={styles.steps}>
               {(['current','new','confirm'] as Step[]).map((s, i) => (

@@ -17,7 +17,7 @@ interface ConfirmPinModalProps {
 export const ConfirmPinModal: React.FC<ConfirmPinModalProps> = ({
   isOpen, onClose, onConfirm,
   title = 'Confirm Action',
-  description = 'Enter the admin PIN to continue.',
+  description = 'Enter your PIN to continue.',
 }) => {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
@@ -32,7 +32,8 @@ export const ConfirmPinModal: React.FC<ConfirmPinModalProps> = ({
       const res = await fetch('/api/verify-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
+        // Re-checks the PIN of whoever is logged in; does not switch user.
+        body: JSON.stringify({ pin, purpose: 'confirm' }),
       });
       const data = await res.json();
       

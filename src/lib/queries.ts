@@ -1,7 +1,7 @@
 'use server';
 
 import { sql } from './db';
-import { assertAppSession } from './session';
+import { assertAppSession, assertOwner, isOwnerSession } from './session';
 import { daysUntilBirthday, turningAge } from './dateUtils';
 import {
   Attendance,
@@ -47,6 +47,7 @@ export interface StaffProfile {
   id: number;
   name: string;
   avatar_color: string;
+  role: 'owner' | 'admin';
 }
 
 export interface MemberRenewalDetails {
@@ -66,6 +67,14 @@ interface UseMembersOptions {
 
 function requireSession(): void {
   assertAppSession();
+}
+
+/**
+ * Earnings and spending are for owners only. Throwing here (not just hiding a
+ * menu link) is what keeps an admin who types /finances from seeing anything.
+ */
+function requireOwner(): void {
+  assertOwner();
 }
 
 function mapMember(m: Row): Member {
@@ -310,7 +319,7 @@ export async function fetchPayments(
   pageSize = 50,
   search = ''
 ): Promise<{ data: Payment[]; count: number }> {
-  requireSession();
+  requireOwner();
 
   const params: unknown[] = [];
   const where = search ? 'where member_name ilike $1' : '';
@@ -346,7 +355,7 @@ export async function fetchExpenses(
   pageSize = 50,
   search = ''
 ): Promise<{ data: Expense[]; count: number }> {
-  requireSession();
+  requireOwner();
 
   const params: unknown[] = [];
   const where = search ? 'where title ilike $1 or notes ilike $1' : '';
@@ -366,7 +375,7 @@ export async function fetchExpenses(
 }
 
 export async function fetchScheduledExpenses(): Promise<ScheduledExpense[]> {
-  requireSession();
+  requireOwner();
 
   const rows = await sql`
     select * from public.scheduled_expenses
@@ -500,12 +509,14 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
     present_today: Number(stats.present_today || 0),
     expiring_soon: Number(stats.expiring_soon || 0),
     expired_members: Number(stats.expired_members || 0),
-    monthly_collection: Number(stats.monthly_collection || 0),
+    // Admins never receive the monthly takings — zeroed on the server, and
+    // the dashboard hides the card for them.
+    monthly_collection: isOwnerSession() ? Number(stats.monthly_collection || 0) : 0,
   };
 }
 
 export async function fetchFinanceStats(): Promise<FinanceStats> {
-  requireSession();
+  requireOwner();
 
   const rows = await sql`select public.get_finance_stats() as stats` as Row[];
   const stats = (rows[0]?.stats || {}) as Row;
@@ -520,7 +531,7 @@ export async function fetchFinanceStats(): Promise<FinanceStats> {
 }
 
 export async function fetchFinanceSummary(daysBack: number): Promise<FinanceSummaryMonth[]> {
-  requireSession();
+  requireOwner();
 
   const rows = await sql`select public.get_finance_summary(${daysBack}) as summary` as Row[];
   const summary = Array.isArray(rows[0]?.summary) ? rows[0].summary as Row[] : [];
@@ -576,7 +587,7 @@ export async function fetchGymSettings(): Promise<GymSettings | null> {
 
 export async function fetchStaffProfiles(): Promise<StaffProfile[]> {
   const rows = await sql`
-    select id, name, avatar_color
+    select id, name, avatar_color, role
     from public.staff_profiles
     order by id
   ` as Row[];
@@ -584,7 +595,21 @@ export async function fetchStaffProfiles(): Promise<StaffProfile[]> {
     id: Number(row.id),
     name: row.name as string,
     avatar_color: row.avatar_color as string,
+    role: row.role === 'admin' ? 'admin' : 'owner',
   }));
+}
+
+/**
+ * Who the server thinks is logged in. The browser's copy of the role only
+ * decides what to draw; this is the one that counts.
+ */
+export async function fetchCurrentSession(): Promise<{ role: 'owner' | 'admin'; name: string } | null> {
+  try {
+    const session = assertAppSession();
+    return { role: session.role, name: session.name };
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchTasks(): Promise<Task[]> {
@@ -610,6 +635,9 @@ export async function fetchMemberActivityStats(sinceMs: number, untilMs?: number
       and created_at <= to_timestamp(${endMs}::bigint / 1000.0)
   ` as Row[];
 
+  // The count is harmless; the rupee total is owner-only.
+  const showTotal = isOwnerSession();
+
   const paymentRows = await sql`
     select count(*)::int as count, coalesce(sum(amount), 0)::int as total
     from public.payments
@@ -619,7 +647,7 @@ export async function fetchMemberActivityStats(sinceMs: number, untilMs?: number
   return {
     newMembers: Number(memberRows[0]?.count ?? 0),
     paymentCount: Number(paymentRows[0]?.count ?? 0),
-    paymentTotal: Number(paymentRows[0]?.total ?? 0),
+    paymentTotal: showTotal ? Number(paymentRows[0]?.total ?? 0) : 0,
   };
 }
 

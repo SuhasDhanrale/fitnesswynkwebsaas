@@ -13,11 +13,24 @@ const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
 const DEVICE_COOKIE_NAME = 'guddy_device';
 const DEVICE_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
 
+export type StaffRole = 'owner' | 'admin';
+
+export interface AppSession {
+  role: StaffRole;
+  profileId: number;
+  name: string;
+}
+
+// v2 carries WHO is logged in and their role. v1 tokens (shared PIN, no
+// identity) are rejected, so everyone logs in once more after this ships.
 type SessionPayload = {
-  v: 1;
+  v: 2;
   iat: number;
   exp: number;
   nonce: string;
+  role: StaffRole;
+  pid: number;
+  name: string;
 };
 
 type DevicePayload = {
@@ -54,35 +67,45 @@ function safeEqual(a: string, b: string): boolean {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-export function createSessionToken(): string {
+export function createSessionToken(session: AppSession): string {
   const now = Math.floor(Date.now() / 1000);
   const payload: SessionPayload = {
-    v: 1,
+    v: 2,
     iat: now,
     exp: now + SESSION_MAX_AGE_SECONDS,
     nonce: crypto.randomBytes(16).toString('hex'),
+    role: session.role,
+    pid: session.profileId,
+    name: session.name,
   };
   const encodedPayload = base64Url(JSON.stringify(payload));
   return `${encodedPayload}.${sign(encodedPayload)}`;
 }
 
-export function isValidSessionToken(token: string | undefined): boolean {
-  if (!token) return false;
+export function parseSessionToken(token: string | undefined): AppSession | null {
+  if (!token) return null;
 
   const [encodedPayload, signature, extra] = token.split('.');
-  if (!encodedPayload || !signature || extra) return false;
-  if (!safeEqual(signature, sign(encodedPayload))) return false;
+  if (!encodedPayload || !signature || extra) return null;
+  if (!safeEqual(signature, sign(encodedPayload))) return null;
 
   try {
     const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as SessionPayload;
-    return payload.v === 1 && payload.exp > Math.floor(Date.now() / 1000);
+    if (payload.v !== 2) return null;
+    if (payload.exp <= Math.floor(Date.now() / 1000)) return null;
+    if (payload.role !== 'owner' && payload.role !== 'admin') return null;
+    return { role: payload.role, profileId: Number(payload.pid), name: String(payload.name) };
   } catch {
-    return false;
+    return null;
   }
 }
 
-export function setSessionCookie(): void {
-  cookies().set(COOKIE_NAME, createSessionToken(), {
+export function isValidSessionToken(token: string | undefined): boolean {
+  return parseSessionToken(token) !== null;
+}
+
+export function setSessionCookie(session: AppSession): void {
+  cookies().set(COOKIE_NAME, createSessionToken(session), {
     httpOnly: true,
     sameSite: 'strict',
     secure: process.env.NODE_ENV === 'production',
@@ -101,14 +124,36 @@ export function clearSessionCookie(): void {
   });
 }
 
-export function hasAppSession(): boolean {
-  return isValidSessionToken(cookies().get(COOKIE_NAME)?.value);
+export function getAppSession(): AppSession | null {
+  return parseSessionToken(cookies().get(COOKIE_NAME)?.value);
 }
 
-export function assertAppSession(): void {
-  if (!hasAppSession()) {
+export function hasAppSession(): boolean {
+  return getAppSession() !== null;
+}
+
+export function assertAppSession(): AppSession {
+  const session = getAppSession();
+  if (!session) {
     throw new Error('Unauthorized');
   }
+  return session;
+}
+
+/**
+ * Money and admin-only controls. The role comes from the signed cookie, never
+ * from the browser, so hiding a menu item is not what keeps staff out — this is.
+ */
+export function assertOwner(): AppSession {
+  const session = assertAppSession();
+  if (session.role !== 'owner') {
+    throw new Error('Forbidden');
+  }
+  return session;
+}
+
+export function isOwnerSession(): boolean {
+  return getAppSession()?.role === 'owner';
 }
 
 /* -------------------------------------------------------------------------- */

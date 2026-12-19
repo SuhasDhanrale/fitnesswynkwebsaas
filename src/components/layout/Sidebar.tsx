@@ -7,6 +7,7 @@ import {
   Wallet, PhoneCall, Megaphone, Settings, LineChart, ClipboardList
 } from 'lucide-react';
 import styles from './Sidebar.module.css';
+import { useAuth } from '@/context/AuthContext';
 
 const navItems = [
   { label: 'Dashboard',  icon: LayoutDashboard, route: '/' },
@@ -15,10 +16,10 @@ const navItems = [
   { label: 'Members',    icon: Users,            route: '/members' },
   { label: 'Attendance', icon: CheckSquare,      route: '/attendance' },
   { label: 'Renewals',   icon: AlertTriangle,    route: '/renewals' },
-  { label: 'Finances',   icon: Wallet,           route: '/finances' },
+  { label: 'Finances',   icon: Wallet,           route: '/finances', ownerOnly: true },
   { label: 'Enquiries',  icon: PhoneCall,        route: '/enquiries' },
   { label: 'Marketing',  icon: Megaphone,        route: '/marketing' },
-  { label: 'Settings',   icon: Settings,         route: '/settings' },
+  { label: 'Settings',   icon: Settings,         route: '/settings', ownerOnly: true },
 ];
 
 interface SidebarProps {
@@ -36,6 +37,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNavigate,
   gymName = 'FitnessWynk'
 }) => {
+  const { isOwner } = useAuth();
+  const visibleItems = navItems.filter((item) => isOwner || !('ownerOnly' in item && item.ownerOnly));
   return (
     <>
       {/* Mobile overlay */}
@@ -59,7 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Navigation */}
         <nav className={styles.nav}>
-          {navItems.map(({ label, icon: Icon, route }) => {
+          {visibleItems.map(({ label, icon: Icon, route }) => {
             const isActive = activePath === route;
             return (
               <Link

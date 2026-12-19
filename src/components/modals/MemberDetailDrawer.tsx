@@ -33,7 +33,7 @@ interface MemberDetailDrawerProps {
 }
 
 export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId, onClose, onOpenMember }) => {
-  const { logAction } = useAuth();
+  const { logAction, isOwner } = useAuth();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<'payments' | 'attendance'>('payments');
   const [editOpen, setEditOpen] = useState(false);
@@ -266,7 +266,9 @@ export const MemberDetailDrawer: React.FC<MemberDetailDrawerProps> = ({ memberId
                 showToast(`${member.name} is active again.`);
               }}>Reactivate Member</Button>
             )}
-            <Button variant="danger" icon="Trash2" fullWidth onClick={() => setDeleteConfirmOpen(true)}>Delete Member</Button>
+            {isOwner && (
+              <Button variant="danger" icon="Trash2" fullWidth onClick={() => setDeleteConfirmOpen(true)}>Delete Member</Button>
+            )}
           </div>
 
         </div>

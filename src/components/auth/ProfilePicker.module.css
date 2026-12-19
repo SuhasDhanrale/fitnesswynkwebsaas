@@ -267,6 +267,36 @@
 .nameInput::placeholder { color: #555; }
 .nameInput:focus { border-color: #FFDE21; }
 
+.roleToggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.roleOption {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.04);
+  color: #fff;
+  text-align: left;
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.roleOption strong { font-family: var(--font-heading); font-size: 15px; }
+.roleOption span { font-size: 12px; color: #999; line-height: 1.35; }
+
+.roleOptionActive {
+  border-color: #FFDE21;
+  background: rgba(255,222,33,0.08);
+}
+
 .confirmBtn {
   width: 100%;
   padding: 14px;
